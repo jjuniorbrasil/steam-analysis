@@ -18,15 +18,6 @@ execute:
 
 # Preparação: a parte guardada
 
-O dado é o ranking de jogos da Steam (`data/trusted/jogos.parquet`): uma linha por jogo, 906 jogos
-com `rank` de 1 a 1000 (1 é o topo). Como a coleta é um retrato único, a parte guardada **não pode ser
-por tempo**; e cortar por `release_date` seria pior ainda, porque a data é justamente a coluna da P2
-(tirar os jogos mais novos ou mais antigos mudaria a resposta). O corte é então **por sorteio**:
-20% dos jogos (182) ficam guardados para a confirmação na aula de Análise e **não são olhados aqui**.
-
-O sorteio é reproduzível: ordena os jogos por um *hash* do `appid` com uma semente fixa e guarda os
-primeiros 20%. Trocar a semente ou a fração muda o sorteio; 
-
 ```{python}
 # | label: setup
 import duckdb
@@ -58,6 +49,110 @@ n_vistos = con.execute("SELECT COUNT(*) FROM jogos").fetchall()[0][0]
 assert n_vistos == n_total - n_guardados, "o sorteio deixou passar jogos guardados"
 {"jogos no dado": n_total, "guardados": n_guardados, "explorados": n_vistos}
 ```
+
+```{python}
+# | label: numeros
+# | code-fold: true
+# | output: false
+# Todo número citado no texto sai daqui, para acompanhar a coleta de quem renderiza.
+def um(sql):
+    return con.execute(sql).fetchall()[0]
+
+def num(x, casas=0):              # formato brasileiro: 1.234,56
+    t = f"{abs(x):,.{casas}f}".replace(",", "_").replace(".", ",").replace("_", ".")
+    return ("−" if x < 0 else "") + t
+
+def corr(df):                     # Spearman entre as duas colunas
+    return df.rank().corr().iloc[0, 1]
+
+def sinal(x):
+    return ("+" if x > 0 else "") + num(x, 2)
+
+# tamanhos e rank
+QUAR = "data/quarentena/rejeitados.parquet"
+rank_max = um(f"SELECT MAX(rank) FROM (SELECT rank FROM '{CAMINHO}' UNION ALL SELECT rank FROM '{QUAR}')")[0]
+n_lacunas = um(f"SELECT COUNT(*) FROM range(1, {rank_max} + 1) t(r) WHERE r NOT IN (SELECT rank FROM '{CAMINHO}')")[0]
+
+b = con.sql("""SELECT *, release_date::DATE AS dia, epoch(release_date) AS t FROM base""").df()
+ind, nao = b[b.grupo == "indie"], b[b.grupo == "não indie"]
+pag = b[~b.is_free]
+pi, pn = pag[pag.grupo == "indie"], pag[pag.grupo == "não indie"]
+
+# categóricas e preço
+n_indie, n_nao = len(ind), len(nao)
+pct_indie = num(100 * n_indie / n_vistos, 1)
+razao_indie = num(n_indie / n_nao, 1)
+n_gratis = int(b.is_free.sum())
+pct_gratis = num(100 * b.is_free.mean())
+pct_gratis_i, pct_gratis_n = num(100 * ind.is_free.mean(), 1), num(100 * nao.is_free.mean(), 1)
+n_dejus = int((b.entidade_faixa_etaria == "dejus").sum())
+entidades = b.entidade_faixa_etaria.value_counts()
+entidades_raras = ", ".join(entidades[entidades < 10].index) or "nenhuma"
+preco_max = num(pag.price_brl.max(), 2)
+comuns = [num(v, 2) for v in pag.price_brl.value_counts().head(4).index]
+precos_comuns = ", ".join(comuns)
+recs_min, recs_max = num(b.recommendations.min()), num(b.recommendations.max())
+
+# P1
+med_i, med_n = num(ind.price_brl.median(), 2), num(nao.price_brl.median(), 2)
+medp_i, medp_n = num(pi.price_brl.median(), 2), num(pn.price_brl.median(), 2)
+media_i, media_n = num(pi.price_brl.mean(), 2), num(pn.price_brl.mean(), 2)
+max_i, max_n = num(pi.price_brl.max(), 2), num(pn.price_brl.max(), 2)
+limpo = pag[~pag.preco_convertido & ~pag.price_brl_imputada].groupby("grupo").price_brl.median()
+limpo_i, limpo_n = num(limpo["indie"], 2), num(limpo["não indie"], 2)
+conv = pag[pag.preco_convertido].groupby("grupo").price_brl.median()
+conv_i, conv_n = num(conv.get("indie", float("nan")), 2), num(conv.get("não indie", float("nan")), 2)
+n_convertidos = int(b.preco_convertido.sum())
+q = pag.groupby(["quintil_data", "grupo"]).price_brl.median().unstack()
+quintis_indie_abaixo = int((q["indie"] < q["não indie"]).sum())
+antigo_i, antigo_n = num(q.loc[1, "indie"], 2), num(q.loc[1, "não indie"], 2)
+
+# P2
+rho_p2 = sinal(corr(b[["rank", "t"]]))
+rho_p2_i, rho_p2_n = sinal(corr(ind[["rank", "t"]])), sinal(corr(nao[["rank", "t"]]))
+por_q = b.groupby("quintil_data").agg(
+    de=("dia", "min"), ate=("dia", "max"), rank=("rank", "median"),
+    recs=("recommendations", "median"), top100=("rank", lambda r: int((r <= 100).sum())))
+antiga, nova, meio = por_q.loc[1], por_q.loc[5], por_q.loc[2:4]
+antiga_de, antiga_ate = antiga.de.strftime("%Y"), antiga.ate.strftime("%m/%Y")
+rank_antiga, rank_nova = num(antiga["rank"]), num(nova["rank"])
+rank_meio_min, rank_meio_max = num(meio["rank"].min()), num(meio["rank"].max())
+melhor = por_q.loc[por_q["rank"].idxmin()]
+melhor_faixa = f"{melhor.de:%m/%Y} a {melhor.ate:%m/%Y}"
+recs_antiga, recs_nova = num(antiga.recs), num(nova.recs)
+top100_antiga, top100_nova = int(antiga.top100), int(nova.top100)
+velhos = b[b.quintil_data == 1].sort_values("rank")
+def lista(df):
+    return ", ".join(f"{n} em {r}º" for n, r in zip(df["name"], df["rank"]))
+velhos_bons, velhos_ruins = lista(velhos.head(3)), lista(velhos.tail(2))
+
+# P3
+rho_p3 = sinal(corr(b[["rank", "recommendations"]]))
+rho_p3_i, rho_p3_n = sinal(corr(ind[["rank", "recommendations"]])), sinal(corr(nao[["rank", "recommendations"]]))
+def extremos(df):                 # rank mediano do 1º e do 4º quartil de recomendações
+    r = con.sql("""SELECT q, MEDIAN(rank) FROM (
+                     SELECT rank, NTILE(4) OVER (ORDER BY recommendations) AS q FROM df)
+                   GROUP BY q ORDER BY q""").fetchall()
+    return num(r[0][1]), num(r[-1][1])
+q1_rank, q4_rank = extremos(b)
+q4_rank_i, q4_rank_n = extremos(ind)[1], extremos(nao)[1]
+imp = b.recommendations_imputada.astype(bool)
+n_recs_imp = int(imp.sum())
+rank_imp, rank_obs = num(b[imp]["rank"].median()), num(b[~imp]["rank"].median())
+
+# bloco 8
+total = b.controller_support == "full"
+rank_controle, rank_sem_controle = num(b[total]["rank"].median()), num(b[~total]["rank"].median())
+```
+
+O dado é o ranking de jogos da Steam (`data/trusted/jogos.parquet`): uma linha por jogo, `{python} n_total` jogos
+com `rank` de 1 a `{python} rank_max` (1 é o topo). Como a coleta é um retrato único, a parte guardada **não pode ser
+por tempo**; e cortar por `release_date` seria pior ainda, porque a data é justamente a coluna da P2
+(tirar os jogos mais novos ou mais antigos mudaria a resposta). O corte é então **por sorteio**:
+20% dos jogos (`{python} n_guardados`) ficam guardados para a confirmação na aula de Análise e **não são olhados aqui**.
+
+O sorteio é reproduzível: ordena os jogos por um *hash* do `appid` com uma semente fixa e guarda os
+primeiros 20%. Trocar a semente ou a fração muda o sorteio.
 
 # Bloco 1: perguntas e expectativas
 
@@ -96,11 +191,11 @@ for coluna in ("grupo", "is_free", "controller_support", "required_age", "entida
     px.histogram(cat, y=coluna).update_yaxes(categoryorder="total ascending").show()
 ```
 
-Anotações: `Indie` tem 500 jogos contra 224 não indies (o menor grupo tem 224). `is_free` tem 114 jogos
+Anotações: `Indie` tem `{python} n_indie` jogos contra `{python} n_nao` não indies. `is_free` tem `{python} n_gratis` jogos
 gratuitos, todos com `price_brl = 0`. `required_age` mistura escalas de classificação etária
-(a coluna `entidade_faixa_etaria` diz de qual órgão vem, e quase tudo é do `dejus`, 701 jogos); por isso
-não comparamos `required_age` entre jogos sem separar a entidade, e as entidades com poucos jogos
-(`usk`, `kgrb`) não sustentam comparação.
+(a coluna `entidade_faixa_etaria` diz de qual órgão vem, e quase tudo é do `dejus`, `{python} n_dejus` jogos); por isso
+não comparamos `required_age` entre jogos sem separar a entidade, e as entidades com menos de 10 jogos
+(`{python} entidades_raras`) não sustentam comparação.
 
 As numéricas. O preço tem massa no zero (jogos grátis) e cauda longa; em escala logarítmica, só os pagos:
 
@@ -118,8 +213,8 @@ px.histogram(pg, x="log_preco", nbins=60, title="log10 do preço, só pagos (fai
 con.sql("SELECT price_brl, COUNT(*) AS jogos FROM pagos GROUP BY 1 ORDER BY jogos DESC LIMIT 8").df()
 ```
 
-Anotação: massa no zero (114 jogos, 16%); entre os pagos, cauda longa à direita (máximo R$ 419,94) e
-picos em poucos valores repetidos (R$ 59,99, 46,99, 16,99 e 32,99 são os mais comuns, tabela acima), que as
+Anotação: massa no zero (`{python} n_gratis` jogos, `{python} pct_gratis`%); entre os pagos, cauda longa à direita (máximo R$ `{python} preco_max`) e
+picos em poucos valores repetidos (os mais comuns, em R$, são `{python} precos_comuns`; tabela acima), que as
 faixas finas mostram e as grossas escondem; os picos sugerem faixas fixas de preço (provavelmente convertidas de outra moeda).
 
 As datas, o `rank` e a distribuição de `recommendations` (cauda longa, em escala logarítmica):
@@ -134,9 +229,9 @@ px.histogram(d, x="log_recs", nbins=30, title="log10 das recomendações").show(
 con.sql("SELECT ano, COUNT(*) AS jogos FROM base GROUP BY ano ORDER BY ano").df()
 ```
 
-Anotações: o `rank` vai de 1 a 1000, sem repetição, com lacunas (724 jogos nesta parte; os outros
-182 estão guardados e 94 posições nunca aparecem no dado pois são os registros quarentenados); a tabela por ano mostra poucos jogos até 2012 e mais volume
-de 2016 em diante; `recommendations` tem cauda longa (de 108 a 1,1 milhão) e um pico só em escala log.
+Anotações: o `rank` vai de 1 a `{python} rank_max`, sem repetição, com lacunas (`{python} n_vistos` jogos nesta parte; outros
+`{python} n_guardados` estão guardados e `{python} n_lacunas` posições não aparecem na trusted); a tabela por ano mostra poucos jogos até 2012 e mais volume
+de 2016 em diante; `recommendations` tem cauda longa (de `{python} recs_min` a `{python} recs_max`) e um pico só em escala log.
 
 # Bloco 3: P1, do segundo passo ao quarto
 
@@ -232,18 +327,18 @@ con.sql("""
 """).df()
 ```
 
-**Leitura da P1.** Os indies são **500 de 724 jogos (69,1%)**, mais que o dobro dos não indies (224),
-o que sustenta a expectativa. No preço, a mediana dos indies é **R$ 29,99** contra **R$ 44,99** dos
-demais (todos os jogos); entre os **pagos**, **R$ 37,49 contra R$ 50,50** (média R$ 44,37 contra
-R$ 82,06, puxada pela cauda mais longa dos não indies, de máximo R$ 419,94 contra R$ 207,96). Há mais jogos
-grátis entre os indies (18,8% contra 8,9%), então a diferença não é só questão de "ser pago".
+**Leitura da P1.** Os indies são **`{python} n_indie` de `{python} n_vistos` jogos (`{python} pct_indie`%)**, `{python} razao_indie` vezes os não indies (`{python} n_nao`),
+o que sustenta a expectativa. No preço, a mediana dos indies é **R$ `{python} med_i`** contra **R$ `{python} med_n`** dos
+demais (todos os jogos); entre os **pagos**, **R$ `{python} medp_i` contra R$ `{python} medp_n`** (média R$ `{python} media_i` contra
+R$ `{python} media_n`, puxada pela cauda dos não indies, de máximo R$ `{python} max_n` contra R$ `{python} max_i`). A fatia de jogos
+grátis é de `{python} pct_gratis_i`% entre os indies e `{python} pct_gratis_n`% entre os demais.
 
 O que cada rival eliminou. Tirar os grátis **não** apaga a diferença (os indies seguem mais baratos entre
 os pagos). Tirar os preços convertidos de outra moeda e os imputados **mantém** a diferença (mediana
-R$ 34,99 contra R$ 46,99), mas os preços convertidos são bem mais altos (R$ 88,74 entre indies e
-R$ 159,96 entre não indies) e merecem investigação. A idade do jogo **não** explica sozinha: em cada
-quintil de datas a mediana paga do indie fica abaixo da do não indie, com diferença pequena na faixa mais
-antiga (R$ 29,99 contra R$ 33,99) e grande nas do meio. 
+R$ `{python} limpo_i` contra R$ `{python} limpo_n`), mas os preços convertidos são bem mais altos (R$ `{python} conv_i` entre indies e
+R$ `{python} conv_n` entre não indies) e merecem investigação. A idade do jogo **não** explica sozinha: em
+`{python} quintis_indie_abaixo` dos 5 quintis de datas a mediana paga do indie fica abaixo da do não indie (na faixa mais
+antiga, R$ `{python} antigo_i` contra R$ `{python} antigo_n`).
 
 # Bloco 4: P2, do segundo passo ao quarto
 
@@ -328,16 +423,16 @@ con.sql("""
 """).df()
 ```
 
-**Leitura da P2.** **Não.** A correlação de postos entre data e rank é de +0,04, praticamente
-zero, e os jogos antigos não ficam concentrados no topo: a faixa mais antiga (1998 a out/2016) tem rank
-mediano 532, parecido com o da mais nova (521) e pior que o das faixas do meio (429 a 481). O que existe são
-**poucos clássicos muito bem colocados** (Half-Life 2 em 26º, Counter-Strike em 39º, Garry's Mod em 47º) ao lado de
-antigos mal colocados (Zuma Deluxe em 953º, Half-Life: Opposing Force em 612º). O meio
-(2020 a 2024) tem o melhor rank mediano.
+**Leitura da P2.** **Não.** A correlação de postos entre data e rank é de `{python} rho_p2`, praticamente
+zero, e os jogos antigos não ficam concentrados no topo: a faixa mais antiga (`{python} antiga_de` a `{python} antiga_ate`) tem rank
+mediano `{python} rank_antiga`, contra `{python} rank_nova` na mais nova e de `{python} rank_meio_min` a `{python} rank_meio_max` nas do meio. O que existe são
+alguns antigos muito bem colocados (`{python} velhos_bons`) ao lado de
+outros mal colocados (`{python} velhos_ruins`). A faixa de `{python} melhor_faixa`
+tem o melhor rank mediano.
 
-Rivais eliminadas: o grupo não muda o quadro (correlação +0,04 entre indies e +0,02 entre não indies);
-as recomendações acumuladas **acompanham** a idade (mediana de 21 mil na faixa mais antiga contra 6 mil na mais nova), mas
-isso não vira rank melhor. 
+Rivais eliminadas: o grupo não muda o quadro (correlação `{python} rho_p2_i` entre indies e `{python} rho_p2_n` entre não indies);
+as recomendações acumuladas **acompanham** a idade (mediana de `{python} recs_antiga` na faixa mais antiga contra `{python} recs_nova` na mais nova), mas
+isso não vira rank melhor.
 
 # Bloco 5: P3, do segundo passo ao quarto
 
@@ -396,12 +491,12 @@ con.sql("""
 ```
 
 **Leitura da P3.** Existe relação, **moderada**, e mais fraca que a esperada: correlação de postos de
-**−0,42** (mais recomendações, número de rank menor, ou seja, melhor posição). O rank mediano cai de
-**692** (25% com menos recomendações) para **276** (25% com mais). Dentro dos grupos o sinal é o mesmo:
-**−0,40 nos indies e −0,49 nos não indies**, e o rank mediano do maior quartil é 286 nos indies e 231
-nos não indies. A relação **não depende** de ser indie. Com −0,42 sobra muita variação
-sem explicar: há jogos de poucas recomendações no topo e jogos muito recomendados lá embaixo. Os 94
-valores de recomendações imputados não mudam o quadro (rank mediano 482 contra 490 nos observados).
+**`{python} rho_p3`** (mais recomendações, número de rank menor, ou seja, melhor posição). O rank mediano vai de
+**`{python} q1_rank`** (25% com menos recomendações) para **`{python} q4_rank`** (25% com mais). Dentro dos grupos o sinal é o mesmo:
+**`{python} rho_p3_i` nos indies e `{python} rho_p3_n` nos não indies**, e o rank mediano do maior quartil é `{python} q4_rank_i` nos indies e `{python} q4_rank_n`
+nos não indies. A relação **não depende** de ser indie. Sobra muita variação
+sem explicar: há jogos de poucas recomendações no topo e jogos muito recomendados lá embaixo. Os `{python} n_recs_imp`
+valores de recomendações imputados não mudam o quadro (rank mediano `{python} rank_imp` contra `{python} rank_obs` nos observados).
 
 Pendentes: o rank pode depender de outra coisa (horas jogadas, avaliações positivas), e as recomendações
 dependem da idade do jogo (ver P2) e do tamanho da audiência. O dado não decide a direção.
@@ -435,20 +530,20 @@ perfil
 
 # Bloco 7: a tabela de hipóteses a confirmar
 
-Uma linha por pergunta. A previsão diz o que conferir nos 182 jogos guardados: se ela falhar, a hipótese cai.
-Com 182 jogos, as conferências por grupo são frágeis; por isso as previsões
-falam de **sentido e ordem de grandeza**, não de números exatos.
+Uma linha por pergunta. A previsão diz o que conferir nos `{python} n_guardados` jogos guardados: se ela falhar, a hipótese cai.
+Com `{python} n_guardados` jogos, as conferências por grupo são frágeis; por isso as previsões
+falam de **sentido e ordem de grandeza**, não de números exatos. Cada previsão tem só dois resultados, confirma ou cai.
 
 | # | Expectativa | Padrão, com o número, e veredito | Rivais eliminadas | Rivais pendentes | Decisão e previsão que a confirma |
 |:--|:-----------|:-----------|:-----------|:-----------|:-----------|
-| P1 | Indies são a maioria e mais baratos | Indies são 69,1% (500 de 724); mediana R$ 29,99 contra R$ 44,99 (todos) e R$ 37,49 contra R$ 50,50 (pagos). **Sustentada** | Jogos grátis (indies têm mais, 19% contra 9%, e a diferença persiste entre pagos); preço convertido/imputado; idade do jogo (a diferença aparece nos 5 quintis de data) | Gênero; porte da editora; preços convertidos bem acima dos demais | Nos guardados: mais de 50% de indies **e** mediana paga do indie abaixo da do não indie (Mann-Whitney entre pagos na Análise); se a mediana paga indie ficar igual ou acima, a hipótese cai |
-| P2 | Sem relação geral entre antiguidade e rank | Correlação de postos +0,04; faixa mais antiga com rank mediano 532 (mais nova 521, meio 429 a 481); 16 jogos no top 100 contra 9 na mais nova. **Não sustentada** (não há relação) | Grupo indie/não indie (correlação ≈ +0,04 e +0,02) | O critério que gera o `rank`; clássicos da Valve podem ser exceção por serem marcas | Nos guardados: \|correlação de postos\| abaixo de 0,15, sem faixa de data com rank mediano muito melhor que as outras; se passar de 0,3 em módulo, cai |
-| P3 | Mais recomendações, rank melhor, igual nos dois grupos | Correlação −0,42; rank mediano de 692 a 276 do menor ao maior quartil; −0,40 (indies) e −0,49 (não indies). **Sustentada em parte** (mais fraca que o esperado) | Diferença de sentido entre indies e não indies; recomendações imputadas | Idade do jogo e audiência como causa comum; critério do rank | Nos guardados: correlação de postos entre −0,3 e −0,6, com sinal negativo nos dois grupos; se for positiva ou perto de zero em algum grupo, cai. Na Análise, regressão de `rank` sobre recomendações e ano de lançamento |
+| P1 | Indies são a maioria e mais baratos | Indies são `{python} pct_indie`% (`{python} n_indie` de `{python} n_vistos`); mediana R$ `{python} med_i` contra R$ `{python} med_n` (todos) e R$ `{python} medp_i` contra R$ `{python} medp_n` (pagos). **Sustentada** | Jogos grátis (`{python} pct_gratis_i`% nos indies contra `{python} pct_gratis_n`%, e a diferença persiste entre pagos); preço convertido/imputado; idade do jogo (a diferença aparece nos 5 quintis de data) | Gênero; porte da editora; preços convertidos bem acima dos demais | **Confirma** se, nos guardados, os indies forem mais de 50% **e** a mediana paga do indie ficar abaixo da do não indie. **Cai** em qualquer outro caso. O Mann-Whitney entre pagos entra na Análise como informação e não muda o veredito |
+| P2 | Sem relação geral entre antiguidade e rank | Correlação de postos `{python} rho_p2`; faixa mais antiga com rank mediano `{python} rank_antiga` (mais nova `{python} rank_nova`, meio `{python} rank_meio_min` a `{python} rank_meio_max`); `{python} top100_antiga` jogos no top 100 contra `{python} top100_nova` na mais nova. **Não sustentada** (não há relação) | Grupo indie/não indie (correlação `{python} rho_p2_i` e `{python} rho_p2_n`) | O critério que gera o `rank`; clássicos da Valve podem ser exceção por serem marcas | **Confirma** se, nos guardados, a \|correlação de postos\| entre data e rank for menor que 0,15. **Cai** se for 0,15 ou mais |
+| P3 | Mais recomendações, rank melhor, igual nos dois grupos | Correlação `{python} rho_p3`; rank mediano de `{python} q1_rank` a `{python} q4_rank` do menor ao maior quartil; `{python} rho_p3_i` (indies) e `{python} rho_p3_n` (não indies). **Sustentada em parte** (mais fraca que o esperado) | Diferença de sentido entre indies e não indies; recomendações imputadas | Idade do jogo e audiência como causa comum; critério do rank | **Confirma** se, nos guardados, a correlação de postos geral ficar entre −0,6 e −0,3 (inclusive) **e** a de cada grupo for −0,15 ou menor. **Cai** em qualquer outro caso. Na Análise, regressão de `rank` sobre recomendações e ano de lançamento, como complemento |
 
 # Bloco 8: perguntas para depois
 
 Sem investigar agora.
 
-- Os preços "convertidos" (63 jogos) são bem mais altos que os demais: a conversão de moeda está correta?
-- Jogos com suporte total a controle têm rank melhor (mediana 439 contra 522)? Pode ser efeito de gênero.
+- Os preços "convertidos" (`{python} n_convertidos` jogos) são bem mais altos que os demais: a conversão de moeda está correta?
+- Jogos com suporte total a controle têm rank melhor (mediana `{python} rank_controle` contra `{python} rank_sem_controle`)? Pode ser efeito de gênero.
 - `required_age` e `entidade_faixa_etaria` precisam de padronização antes de qualquer comparação.

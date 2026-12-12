@@ -13,6 +13,7 @@ A lista veio da página [Top Rated Steam Releases](https://steamdb.info/stats/ga
 Na pasta do repositório, sem nenhum passo além destes:
 
 ```bash
+git clone https://github.com/jjuniorbrasil/steam-analysis.git
 uv sync
 uv run python src/ingest.py
 uv run quarto render diagnostico.qmd
