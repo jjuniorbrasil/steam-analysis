@@ -80,7 +80,6 @@ CONFERENCIA = [
     ("dlcs", "SELECT SUM(dlc) FROM jogos", "SELECT SUM(dlcs) FROM fato_jogos"),
     ("pacotes", "SELECT SUM(packages) FROM jogos", "SELECT SUM(pacotes) FROM fato_jogos"),
     ("preço (soma, em R$)", "SELECT SUM(price_brl) FROM jogos", "SELECT SUM(preco_brl) FROM fato_jogos"),
-    ("rank (soma)", "SELECT SUM(rank) FROM jogos", "SELECT SUM(rank) FROM fato_jogos"),
 ]
 
 
@@ -115,7 +114,10 @@ def dimensoes(con: duckdb.DuckDBPyConnection) -> None:
     fica de fora da dimensão.
 
     A dim_jogo tem uma linha por jogo, então carrega os atributos descritivos
-    (nome, desenvolvedoras, gêneros...). Gêneros, categorias e idiomas são listas
+    (nome, desenvolvedoras, gêneros...) e o rank. O rank é a posição do jogo na
+    lista do SteamDB naquele retrato: um atributo do jogo, e não uma medida do
+    processo (a avaliação dos jogos pela comunidade). A posição de um jogo depende
+    dos outros jogos da lista e, com a quarentena, a numeração tem buracos. Gêneros, categorias e idiomas são listas
     em texto: um jogo tem vários, de outra granularidade (jogo x gênero), e ficam
     aqui como atributo de texto em vez de virar linhas da fato.
 
@@ -136,7 +138,7 @@ def dimensoes(con: duckdb.DuckDBPyConnection) -> None:
     con.execute("""
         CREATE TABLE dim_jogo AS
         SELECT ROW_NUMBER() OVER (ORDER BY appid::BIGINT) AS jogo_sk,
-               appid, name AS nome,
+               appid, name AS nome, rank,
                CASE WHEN Indie THEN 'indie' ELSE 'não indie' END AS grupo,
                is_free AS gratuito, controller_support,
                developers AS desenvolvedoras, publishers AS publicadoras,
@@ -187,12 +189,11 @@ def conferir_chaves(con: duckdb.DuckDBPyConnection) -> None:
 def fatos(con: duckdb.DuckDBPyConnection) -> None:
     """A fato, com a chave substituta no lugar da natural.
 
-    O rank fica na fato como posição na lista (ordinal, não se soma). A data é a
-    própria chave da dim_data. O appid mora na dim_jogo.
+    A data é a própria chave da dim_data. O appid e o rank moram na dim_jogo.
     """
     con.execute(f"""
         CREATE TABLE fato_jogos AS
-        SELECT j.rank AS rank, dd.data, dj.jogo_sk, df.faixa_etaria_sk, dq.qualidade_sk,
+        SELECT dd.data, dj.jogo_sk, df.faixa_etaria_sk, dq.qualidade_sk,
                j.recommendations AS recomendacoes,
                j.achievements AS conquistas,
                j.dlc AS dlcs,

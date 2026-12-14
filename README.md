@@ -10,10 +10,11 @@ A lista veio da página [Top Rated Steam Releases](https://steamdb.info/stats/ga
 
 ## Comandos
 
-Na pasta do repositório, sem nenhum passo além destes:
+Do clone ao relatório, sem nenhum passo além destes:
 
 ```bash
 git clone https://github.com/jjuniorbrasil/steam-analysis.git
+cd steam-analysis
 uv sync
 uv run python src/ingest.py
 uv run quarto render diagnostico.qmd
@@ -22,6 +23,8 @@ uv run quarto render exploracao.qmd
 uv run python src/model.py
 uv run quarto render docs/relatorio-etapa2.qmd
 ```
+
+**Qual Quarto roda.** O Quarto é dependência do projeto (`quarto-cli` no `pyproject.toml` e no `uv.lock`, versão 1.11.9). O `uv sync` o instala em `.venv/bin/quarto`, e o `uv run` põe `.venv/bin` no início do `PATH`. Por isso `uv run quarto render` usa sempre o Quarto do projeto, mesmo que a máquina tenha outro Quarto instalado, e funciona numa máquina sem Quarto nenhum. Para conferir: `uv run quarto --version`.
 
 O `_quarto.yml` faz todo `.qmd` rodar a partir da raiz do projeto, e é por isso que o relatório pode ficar em `docs/` e ler `data/...`. O último comando gera `docs/relatorio-etapa2.pdf`.
 
@@ -45,9 +48,9 @@ O `src/model.py` lê só `data/trusted/jogos.parquet`. Ele cria as tabelas em me
 
 | Tabela | O que é uma linha |
 |---|---|
-| `fato_jogos` | um jogo da lista coletada, com o rank, as recomendações, as conquistas, os DLCs, os pacotes e o preço |
+| `fato_jogos` | um jogo da lista coletada, com as recomendações, as conquistas, os DLCs, os pacotes e o preço |
 | `fato_jogos_ano_grupo` | um ano de lançamento e um grupo (indie ou não indie), agregada de `fato_jogos` para a P1 |
 | `dim_data` | um dia, do primeiro ao último lançamento, inclusive os dias sem lançamento |
-| `dim_jogo` | um jogo, com nome, grupo, gratuidade, suporte a controle, desenvolvedoras, publicadoras, gêneros, categorias e idiomas |
+| `dim_jogo` | um jogo, com nome, posição na lista (`rank`, no retrato de 03/10/2026), grupo, gratuidade, suporte a controle, desenvolvedoras, publicadoras, gêneros, categorias e idiomas |
 | `dim_faixa_etaria` | uma combinação de faixa etária e entidade classificadora |
 | `dim_qualidade_dado` | uma combinação dos indicadores de preço convertido ou imputado e de recomendações ou conquistas imputadas |

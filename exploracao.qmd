@@ -162,7 +162,7 @@ Escritas **antes** de rodar os blocos abaixo (a P3 foi escolhida pela equipe com
 | # | Pergunta analítica | Colunas | Expectativa, escrita antes de olhar |
 |:--|:-----------------|:--------------|:-------------------------|
 | P1 | Entre os jogos, qual a proporção de indies e como os preços deles se comparam com os demais? | `Indie`, `price_brl`, `is_free` | indies são a maioria (mais da metade) e mais baratos que os não indies |
-| P2 | Os jogos com data de lançamento mais antiga ocupam os maiores ranks da lista? | `release_date`, `rank` | Sim: Tendo em vista que a idade do jogo pode contribuir para o numero de vezes que ele foi comprado/jogado até o present momento |
+| P2 | Os jogos com data de lançamento mais antiga ocupam os maiores ranks da lista? | `release_date`, `rank` | não: clássicos antigos (da Valve) aparecem no topo, mas são poucos; sem relação geral |
 | P3 | Jogos com mais recomendações ocupam ranks melhores, e isso vale igual para indies e não indies? | `recommendations`, `rank`, `Indie` | sim, relação forte e parecida nos dois grupos |
 
 
@@ -430,6 +430,11 @@ alguns antigos muito bem colocados (`{python} velhos_bons`) ao lado de
 outros mal colocados (`{python} velhos_ruins`). A faixa de `{python} melhor_faixa`
 tem o melhor rank mediano.
 
+A expectativa escrita antes da consulta (Bloco 1, "não: … sem relação geral") **acertou**. Em 21/11, depois
+desta varredura, a equipe chegou a trocá-la por "sim" (a idade do jogo contribuiria para o número de vezes que ele
+foi comprado ou jogado). A troca foi desfeita: a expectativa fica na tabela como foi escrita, para ser comparada com
+o resultado, e a revisão fica aqui, na leitura.
+
 Rivais eliminadas: o grupo não muda o quadro (correlação `{python} rho_p2_i` entre indies e `{python} rho_p2_n` entre não indies);
 as recomendações acumuladas **acompanham** a idade (mediana de `{python} recs_antiga` na faixa mais antiga contra `{python} recs_nova` na mais nova), mas
 isso não vira rank melhor.
@@ -532,12 +537,14 @@ perfil
 
 Uma linha por pergunta. A previsão diz o que conferir nos `{python} n_guardados` jogos guardados: se ela falhar, a hipótese cai.
 Com `{python} n_guardados` jogos, as conferências por grupo são frágeis; por isso as previsões
-falam de **sentido e ordem de grandeza**, não de números exatos. Cada previsão tem só dois resultados, confirma ou cai.
+falam de **sentido e ordem de grandeza**, não de números exatos. Na Etapa 3, o `src/analise.py` escreve, antes de
+calcular, o limite que mudaria a conclusão de cada uma, e decide pelo intervalo de 95%: confirmada se o intervalo
+ficar inteiro do lado previsto do limite, não confirmada se ficar inteiro do outro lado, e os dados não decidem se ele cruzar o limite.
 
 | # | Expectativa | Padrão, com o número, e veredito | Rivais eliminadas | Rivais pendentes | Decisão e previsão que a confirma |
 |:--|:-----------|:-----------|:-----------|:-----------|:-----------|
 | P1 | Indies são a maioria e mais baratos | Indies são `{python} pct_indie`% (`{python} n_indie` de `{python} n_vistos`); mediana R$ `{python} med_i` contra R$ `{python} med_n` (todos) e R$ `{python} medp_i` contra R$ `{python} medp_n` (pagos). **Sustentada** | Jogos grátis (`{python} pct_gratis_i`% nos indies contra `{python} pct_gratis_n`%, e a diferença persiste entre pagos); preço convertido/imputado; idade do jogo (a diferença aparece nos 5 quintis de data) | Gênero; porte da editora; preços convertidos bem acima dos demais | **Confirma** se, nos guardados, os indies forem mais de 50% **e** a mediana paga do indie ficar abaixo da do não indie. **Cai** em qualquer outro caso. O Mann-Whitney entre pagos entra na Análise como informação e não muda o veredito |
-| P2 | Sem relação geral entre antiguidade e rank | Correlação de postos `{python} rho_p2`; faixa mais antiga com rank mediano `{python} rank_antiga` (mais nova `{python} rank_nova`, meio `{python} rank_meio_min` a `{python} rank_meio_max`); `{python} top100_antiga` jogos no top 100 contra `{python} top100_nova` na mais nova. **Não sustentada** (não há relação) | Grupo indie/não indie (correlação `{python} rho_p2_i` e `{python} rho_p2_n`) | O critério que gera o `rank`; clássicos da Valve podem ser exceção por serem marcas | **Confirma** se, nos guardados, a \|correlação de postos\| entre data e rank for menor que 0,15. **Cai** se for 0,15 ou mais |
+| P2 | Sem relação geral entre antiguidade e rank | Correlação de postos `{python} rho_p2`; faixa mais antiga com rank mediano `{python} rank_antiga` (mais nova `{python} rank_nova`, meio `{python} rank_meio_min` a `{python} rank_meio_max`); `{python} top100_antiga` jogos no top 100 contra `{python} top100_nova` na mais nova. **Sustentada** (não há relação geral, como a expectativa dizia) | Grupo indie/não indie (correlação `{python} rho_p2_i` e `{python} rho_p2_n`) | O critério que gera o `rank`; clássicos da Valve podem ser exceção por serem marcas | **Confirma** se, nos guardados, a \|correlação de postos\| entre data e rank for menor que 0,15. **Cai** se for 0,15 ou mais |
 | P3 | Mais recomendações, rank melhor, igual nos dois grupos | Correlação `{python} rho_p3`; rank mediano de `{python} q1_rank` a `{python} q4_rank` do menor ao maior quartil; `{python} rho_p3_i` (indies) e `{python} rho_p3_n` (não indies). **Sustentada em parte** (mais fraca que o esperado) | Diferença de sentido entre indies e não indies; recomendações imputadas | Idade do jogo e audiência como causa comum; critério do rank | **Confirma** se, nos guardados, a correlação de postos geral ficar entre −0,6 e −0,3 (inclusive) **e** a de cada grupo for −0,15 ou menor. **Cai** em qualquer outro caso. Na Análise, regressão de `rank` sobre recomendações e ano de lançamento, como complemento |
 
 # Bloco 8: perguntas para depois
