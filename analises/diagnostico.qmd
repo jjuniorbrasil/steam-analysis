@@ -21,7 +21,7 @@ Coloque este arquivo na raiz do projeto . O dado é data/raw/steam-appdetails.js
 
     uv add duckdb pandas pyarrow pandera
     uv add --dev jupyter missingno
-    uv run quarto render diagnostico.qmd
+    uv run quarto render analises/diagnostico.qmd
 
 As seções 4 e 5 importam as funções do transform.py, para o diagnóstico
 descrever exatamente o que o pipeline faz, sem uma segunda versão das regras.

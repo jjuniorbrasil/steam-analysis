@@ -23,3 +23,14 @@ data/gold/*
 .docs
 /.quarto/
 **/*.quarto_ipynb
+
+# Saídas geradas pelos scripts e pelo Quarto
+data/analise/*
+painel/visoes.js
+analises/*.html
+analises/*.pdf
+analises/*_files/
+docs/*.pdf
+docs/*_files/
+*.html
+!painel/painel.html
