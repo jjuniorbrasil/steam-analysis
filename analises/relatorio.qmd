@@ -1,0 +1,258 @@
+---
+title: "Atividade prática da Etapa 3: da gold ao cliente"
+subtitle: "Introdução à Ciência de Dados · Sistemas de Informação · IFMA · Relatório para o gestor de um estúdio indie"
+lang: pt-BR
+format:
+  typst:
+    papersize: a4
+    margin:
+      x: 2cm
+      y: 1.8cm
+    fontsize: 10pt
+execute:
+  echo: false
+  warning: false
+---
+
+<!--
+Adaptado do template do RetailCo (aula de Comunicação). Roda a partir da raiz do projeto
+(o _quarto.yml usa execute-dir: project), depois do model.py e do analise.py:
+
+    uv run quarto render analises/relatorio.qmd
+
+Os números do texto saem do catálogo (src/catalogo.py) e da análise (data/analise/hipoteses.json).
+Nenhuma fórmula de métrica é escrita aqui.
+-->
+
+```{python}
+#| label: catalogo
+#| output: false
+# O catálogo de métricas fica num lugar só, o src/catalogo.py. Métrica nova entra lá, e não aqui.
+%run src/catalogo.py
+```
+
+```{python}
+#| label: preparacao
+#| output: false
+import json
+from pathlib import Path
+
+import duckdb
+import matplotlib.pyplot as plt
+import pandas as pd
+import seaborn as sns
+
+AZUL, CINZA = "#2563EB", "#94A3B8"
+
+
+def numero(valor, casas=0):
+    """Número no padrão brasileiro: 1.443,47."""
+    return f"{valor:,.{casas}f}".replace(",", "_").replace(".", ",").replace("_", ".")
+
+
+def pct(fracao, casas=0):
+    return numero(fracao * 100, casas) + "%"
+
+
+def reais(valor):
+    return "R$ " + numero(valor, 2)
+
+
+# A análise de incerteza (src/analise.py): vereditos da parte guardada.
+H = json.loads(Path("data/analise/hipoteses.json").read_text(encoding="utf-8"))
+G, LIM = H["guardada"], H["limites"]
+
+
+def ic(chave, casas=2, fmt=numero):
+    a, b = G[chave]["ic95"]
+    return f"{fmt(a, casas)} a {fmt(b, casas)}"
+
+
+# Os números do texto saem do catálogo, e não de uma digitação.
+n_jogos = consulta("num_jogos")
+indie = consulta("participacao_indie")
+por_grupo = consulta("num_jogos", ["grupo"]).set_index("grupo").num_jogos
+preco = consulta(["preco_mediano_pago", "num_jogos"], ["grupo"], "NOT gratuito").set_index("grupo")
+p_indie, p_nao = preco.preco_mediano_pago["indie"], preco.preco_mediano_pago["não indie"]
+preco_ano = consulta("preco_mediano_pago", ["ano", "grupo"], "ano BETWEEN 2020 AND 2025")
+pa = preco_ano.pivot(index="ano", columns="grupo", values="preco_mediano_pago")
+anos_abaixo = int((pa["indie"] < pa["não indie"]).sum())
+gratis = consulta("participacao_gratuitos", ["grupo"]).set_index("grupo").participacao_gratuitos
+pos = consulta(["rank_mediano", "recomendacoes_medianas"], ["quartil_recomendacoes"]).set_index("quartil_recomendacoes")
+idade = consulta(["rank_mediano", "num_jogos"], ["faixa_lancamento"]).set_index("faixa_lancamento")
+amp_idade = idade.rank_mediano.max() - idade.rank_mediano.min()
+convertidos = consulta("participacao_preco_convertido")
+n_guardados = G["P1a"]["n"]
+
+# Contagens das camadas, para a seção Para o professor.
+_c = duckdb.connect()
+n_trusted = _c.sql("SELECT COUNT(*) FROM 'data/trusted/jogos.parquet'").fetchall()[0][0]
+n_quarentena = _c.sql("SELECT COUNT(*) FROM 'data/quarentena/rejeitados.parquet'").fetchall()[0][0]
+
+# Conferência dos títulos: o título diz o achado, e o achado tem de ser verdade nos dados.
+assert indie > 0.6, "os indies deixaram de ser cerca de dois terços"
+assert G["P1a"]["veredito"] == "confirmada", "a maioria indie deixou de se confirmar na parte guardada"
+assert p_indie < p_nao, "o indie pago deixou de custar menos"
+assert pos.rank_mediano[4] < pos.rank_mediano[1], "os mais recomendados deixaram de ficar mais perto do topo"
+assert amp_idade < (pos.rank_mediano[1] - pos.rank_mediano[4]) / 2, "a idade passou a pesar tanto quanto as recomendações"
+
+# O destaque, o mesmo em todos os gráficos: o indie (ou o grupo que a frase manda olhar) em azul.
+plt.rcParams.update({"figure.figsize": (6, 1.6), "axes.spines.top": False, "axes.spines.right": False,
+                     "font.size": 9})
+```
+
+**Integrantes:** José Carlos Chaves Brasil Júnior — 20231SI0003 · Rudney Gabriel Gonçalves Fonseca — 20231SI0025
+
+## Resumo
+
+**Para quem:** o gestor de um estúdio indie que vai decidir o preço de lançamento de um jogo pago.
+
+**A ideia em uma frase:** no topo da Steam, os indies são dois terços dos jogos e o indie pago típico custa
+`{python} reais(p_indie)`, abaixo dos `{python} reais(p_nao)` dos demais; lançar perto desse preço deixa o
+estúdio no padrão de quem já está lá, e o que acompanha a posição na lista são as recomendações, não a idade
+do jogo.
+
+O dado são os `{python} numero(n_jogos)` jogos mais bem avaliados da Steam (lista do SteamDB, com pelo menos 500
+avaliações), coletados em 03/10/2026. A maioria indie se confirmou nos `{python} numero(n_guardados)` jogos
+guardados antes da exploração. A diferença de preço e o peso das recomendações aparecem na lista inteira, mas
+a parte guardada é pequena demais para confirmá-los: a última seção diz o que fazer com isso.
+
+## Dois em cada três jogos do topo da Steam são indies
+
+Dos `{python} numero(n_jogos)` jogos da lista, `{python} numero(por_grupo["indie"])` são indies
+(`{python} pct(indie)`). Nos `{python} numero(n_guardados)` jogos separados por sorteio antes da exploração, a
+fatia foi de `{python} pct(G["P1a"]["estimativa"], 1)`, com intervalo de 95% de `{python} ic("P1a", 1, pct)`:
+inteiro acima de 50%. A hipótese de que os indies são a maioria está **confirmada**.
+
+```{python}
+#| label: fig-indie
+#| fig-cap: "Jogos da lista por grupo."
+df = consulta("num_jogos", ["grupo"]).sort_values("num_jogos", ascending=False)
+ax = sns.barplot(data=df, x="num_jogos", y="grupo", hue="grupo", saturation=1, legend=False,
+                 palette={"indie": AZUL, "não indie": CINZA})
+ax.bar_label(ax.containers[0], fmt="%d", padding=3)
+ax.bar_label(ax.containers[1], fmt="%d", padding=3)
+ax.set(xlabel="jogos na lista", ylabel="")
+plt.show()
+```
+
+## O indie pago típico custa `{python} reais(p_indie)`, `{python} reais(p_nao - p_indie)` a menos que o não indie
+
+Entre os jogos pagos, a mediana do indie é `{python} reais(p_indie)` e a do não indie, `{python} reais(p_nao)`.
+O indie fica abaixo `{python} "em todos os 6 últimos anos" if anos_abaixo == 6 else f"em {anos_abaixo} dos 6 últimos anos"` de
+lançamento (anexo), então a diferença não é efeito de alguns anos. Os gratuitos ficam fora da conta: são `{python} pct(gratis["indie"])` dos indies e
+`{python} pct(gratis["não indie"])` dos não indies.
+
+Na parte guardada, a diferença foi de `{python} reais(G["P1b"]["estimativa"])`, com intervalo de 95% de
+`{python} ic("P1b", 2, lambda v, c: reais(v))`. O limite que mudaria a decisão, escrito antes do cálculo, é
+`{python} reais(LIM["P1b"]["limite"])`: menos que isso não muda a faixa de preço. O intervalo cruza o limite, e
+**os dados não decidem**: com `{python} numero(G["P1b"]["n_nao_indie"])` não indies na parte guardada, a mediana
+deles varia demais.
+
+```{python}
+#| label: fig-preco
+#| fig-cap: "Preço mediano dos jogos pagos, por grupo, em R$."
+df = preco.reset_index().sort_values("preco_mediano_pago", ascending=False)
+ax = sns.barplot(data=df, x="preco_mediano_pago", y="grupo", hue="grupo", saturation=1, legend=False,
+                 palette={"indie": AZUL, "não indie": CINZA})
+for c in ax.containers:
+    ax.bar_label(c, labels=[reais(v) for v in c.datavalues], padding=3)
+ax.set(xlabel="preço mediano dos pagos, R$", ylabel="", xlim=(0, p_nao * 1.3))
+plt.show()
+```
+
+## A posição acompanha as recomendações, e não a idade do jogo
+
+Separando os jogos em quatro faixas iguais de recomendações, a posição mediana vai de
+`{python} numero(pos.rank_mediano[1])`º, no quarto menos recomendado, a `{python} numero(pos.rank_mediano[4])`º, no
+mais recomendado. Já entre as faixas de ano de lançamento, a posição mediana muda só
+`{python} numero(amp_idade)` posições.
+
+Na parte guardada, a correlação de postos entre recomendações e posição foi de
+`{python} numero(G["P3a"]["estimativa"], 2)` (intervalo de `{python} ic("P3a")`), e a entre data e posição, de
+`{python} numero(G["P2"]["estimativa"], 2)` (intervalo de `{python} ic("P2")`). As duas vão no sentido previsto, mas
+os intervalos cruzam os limites (−0,30 e ±0,15): **os dados não decidem**.
+
+```{python}
+#| label: fig-posicao
+#| fig-cap: "Posição mediana na lista (1 é o topo) por quartil de recomendações."
+df = pos.reset_index()
+df["faixa"] = df.quartil_recomendacoes.map(lambda q: f"{q}º quartil")
+ax = sns.barplot(data=df, x="rank_mediano", y="faixa", hue="faixa", saturation=1, legend=False,
+                 palette={f"{q}º quartil": AZUL if q == 4 else CINZA for q in range(1, 5)})
+for c in ax.containers:
+    ax.bar_label(c, labels=[f"{numero(v)}º" for v in c.datavalues], padding=3)
+ax.set(xlabel="posição mediana (menor é melhor)", ylabel="", xlim=(0, pos.rank_mediano.max() * 1.2))
+plt.gcf().set_size_inches(6, 2.0)
+plt.show()
+```
+
+## Lancem perto de `{python} reais(p_indie)`, cuidem das recomendações e confirmem com uma coleta maior
+
+**O que este relatório não prova.** A lista é só dos jogos que já chegaram ao topo: ela não mostra os indies
+baratos que não chegaram, e por isso não diz que cobrar menos *leva* ao topo. É um retrato de um dia, e a
+posição de um jogo depende dos outros jogos da lista. `{python} pct(convertidos)` dos preços vieram de outra moeda
+e foram convertidos com taxas fixas, que a equipe ainda não validou. E, das cinco hipóteses, só a maioria indie
+se confirmou na parte guardada; nas outras quatro, os `{python} numero(n_guardados)` jogos não bastaram.
+
+**O pedido.** Usem `{python} reais(p_indie)` como referência para o preço de lançamento, porque é o preço típico
+dos indies que estão no topo, e meçam o resultado pelas recomendações, não pela idade do jogo. Antes de tratar o
+preço abaixo dos não indies como regra, autorizem uma coleta com os 5.000 jogos da lista (`TARGET_APPS=5000`,
+cerca de duas horas): a parte guardada passa a ter cerca de mil jogos, o suficiente para a diferença de preço
+sair de "os dados não decidem".
+
+{{< pagebreak >}}
+
+## Anexo
+
+```{python}
+#| label: tbl-hipoteses
+#| tbl-cap: "As hipóteses na parte guardada: estimativa, intervalo de 95% e veredito pelo limite escrito antes."
+linhas = []
+for k, lim in LIM.items():
+    g = G[k]
+    linhas.append({"Hipótese": k, "Medida": lim["medida"],
+                   "Estimativa": numero(g["estimativa"], 3),
+                   "IC 95%": f"{numero(g['ic95'][0], 3)} a {numero(g['ic95'][1], 3)}",
+                   "Limite": numero(lim["limite"], 2),
+                   "p-valor": numero(g["p_valor"], 3) if g["p_valor"] is not None else "—",
+                   "Veredito": g["veredito"]})
+pd.DataFrame(linhas).style.hide(axis="index")
+```
+
+```{python}
+#| label: tbl-preco-ano
+#| tbl-cap: "Preço mediano dos jogos pagos por ano de lançamento, em R$."
+largo = pa.reset_index().rename(columns={"ano": "Ano", "indie": "Indie", "não indie": "Não indie"})
+largo.columns.name = None
+largo.style.hide(axis="index").format(precision=2, decimal=",", thousands=".", subset=["Indie", "Não indie"])
+```
+
+```{python}
+#| label: fig-serie
+#| fig-cap: "Jogos da lista por ano de lançamento (2026 só até 03/10). Verdadeiro, mas não sustenta a ideia: fica no anexo."
+df = consulta("num_jogos", ["ano", "grupo"], "ano >= 2015")
+ax = sns.lineplot(data=df, x="ano", y="num_jogos", hue="grupo", palette={"indie": AZUL, "não indie": CINZA})
+ax.set(xlabel="", ylabel="jogos")
+ax.legend(title="", frameon=False)
+plt.gcf().set_size_inches(6, 2.2)
+plt.show()
+```
+
+## Para o professor
+
+**O que mudou desde a Etapa 2.** O `rank` saiu da `fato_jogos` e virou atributo da `dim_jogo`; o processo de
+negócio passou a ser a avaliação dos jogos pela comunidade; a expectativa original da P2 voltou ao Bloco 1, com a
+revisão na leitura; o `quarto-cli` voltou ao `pyproject.toml` e o README diz que o `uv run` usa o Quarto do
+`.venv`; o texto do `exploracao.qmd` passou a usar os números calculados. Os `.qmd` foram para `analises/` e
+entraram `src/analise.py`, `src/catalogo.py`, `src/painel.py` e `painel/painel.html`. As contagens mudam a cada
+coleta: 904 na trusted e 96 na quarentena na Etapa 1, 922 e 78 na Etapa 2, e `{python} numero(n_trusted)` e
+`{python} numero(n_quarentena)` nesta. A diferença vem da recoleta.
+
+**Onde a equipe travou.** Na conversão de moeda (os preços convertidos saem mais altos, e as taxas são fixas) e
+no tamanho da parte guardada: com `{python} numero(n_guardados)` jogos, quatro das cinco hipóteses ficaram em "os
+dados não decidem". O painel é o `painel.py`, então os números da Visão geral saem do catálogo, sem conferência à
+parte.
+
+**Uso de IA.** Claude (Anthropic), no Claude Code: adaptar os templates do RetailCo ao projeto, escrever o
+`analise.py` e propor os limites, revisados pela equipe, conferir o pipeline num clone limpo e rascunhar este relatório.
