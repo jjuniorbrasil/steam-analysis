@@ -140,6 +140,7 @@ for motivo, qtd in quarentena:
 
 **O que mudou desde a Etapa 1.**
 
+- **As contagens mudaram com a recoleta.** Na Etapa 1, a coleta deu 904 jogos na trusted e 96 na quarentena. Nesta coleta são `{python} n(n_trusted)` na trusted e `{python} n(n_quarentena)` na quarentena, de `{python} n(n_registros)` coletados. A diferença vem da recoleta: a resposta da Steam para os mesmos `appid` muda de uma coleta para outra.
 - O contrato ganhou a coluna `rank` (posição do jogo na lista, de 1 em diante, única). O `transform.py` a atribui pela ordem do JSONL e a leva também à quarentena (commit `294b7ed`).
 - O `diagnostico.qmd` deixou de ter contagens fixas (997 linhas, 3 sem ficha) e passou a conferir duplicata por `appid`.
 - **Retorno da Etapa 1** (devolutiva de 10/11). Dois dos pontos apontados estão tratados: as contagens fixas (997 e 3) no `diagnostico.qmd`, que é o item acima (o `assert` agora compara com o que o próprio dado diz), e a declaração do `quarto-cli` no `pyproject.toml` e no `uv.lock`, para o `uv run quarto render` funcionar num clone limpo, sem Quarto no sistema. Os demais pontos da devolutiva (`DATA_COLETA` fixa no `transform.py`, consultas da classificação MCAR, data e fonte das taxas de câmbio, texto do `diagnostico.qmd`, arquivo antigo da quarentena e tratamento do 403) **não foram alterados nesta etapa**.
@@ -151,10 +152,10 @@ for motivo, qtd in quarentena:
 | # | Pergunta | Colunas | Expectativa |
 |:--|:---------|:--------|:------------|
 | P1 | Qual a proporção de indies e como os preços deles se comparam com os demais? | `Indie`, `price_brl`, `is_free` | Indies são mais da metade e mais baratos que os não indies. |
-| P2 | Os jogos com data de lançamento mais antiga ocupam os maiores ranks? | `release_date`, `rank` | Sim: a idade do jogo pode contribuir para o número de vezes que ele foi comprado ou jogado até o presente. |
+| P2 | Os jogos com data de lançamento mais antiga ocupam os maiores ranks? | `release_date`, `rank` | Não: clássicos antigos (da Valve) aparecem no topo, mas são poucos; sem relação geral. |
 | P3 | Jogos com mais recomendações ocupam ranks melhores, e isso vale igual para indies e não indies? | `recommendations`, `rank`, `Indie` | Sim, relação forte e parecida nos dois grupos. |
 
-**Sobre a P2.** A expectativa foi **revista em 21/11, depois da varredura**. O texto original, do primeiro commit da exploração (`015d938`, de 16/11), dizia "não: clássicos antigos (da Valve) aparecem no topo, mas são poucos; sem relação geral". Vale o texto atual, o do `exploracao.qmd`, e com ele a expectativa **não se sustentou**: a varredura achou correlação de postos perto de zero entre a data e o `rank`.
+**Sobre a P2.** A expectativa acima é a escrita antes da consulta (commit `015d938`, de 16/11), e ela **acertou**: a varredura achou correlação de postos perto de zero entre a data e o `rank`. Em 21/11, depois da varredura, a equipe chegou a reescrevê-la para "sim"; a troca foi desfeita, porque a expectativa existe para ser comparada com o resultado. A revisão fica na leitura da P2, no `exploracao.qmd`.
 
 **Parte guardada.** `{python} int(FRACAO_GUARDADA * 100)`% dos jogos, por **sorteio**: ordena-se pelo hash do `appid` com semente fixa (`icd-jogos-1`) e guardam-se os primeiros. Não há corte por tempo porque a coleta é um retrato único, e cortar por `release_date` mudaria a resposta da P2, que usa justamente essa coluna. Nesta coleta são `{python} n(n_guardados)` jogos guardados e `{python} n(n_explorados)` explorados. As consultas passam pelas views `jogos`, `base` e `pagos`, que excluem a parte guardada.
 
@@ -170,7 +171,7 @@ A varredura completa, com as rivais eliminadas e as pendentes, está no `explora
 
 # O desenho do modelo
 
-**1. Processo de negócio: ranquear.** A comunidade da Steam avalia os jogos publicados na loja, e a lista do SteamDB os ordena pelos mais bem avaliados (pelo menos 500 avaliações). Cada registro é um jogo naquela posição da lista.
+**1. Processo de negócio: a avaliação dos jogos pela comunidade.** A comunidade da Steam avalia os jogos publicados na loja (recomendações). A lista do SteamDB os ordena pelos mais bem avaliados (pelo menos 500 avaliações), e essa ordenação é uma análise feita sobre as avaliações, não o processo. Cada registro é um jogo, no retrato da coleta.
 
 **2. Granularidade: uma linha por jogo na lista coletada.** Outras eram possíveis. Mais grossa, por ano de lançamento ou por grupo indie, perderia o jogo, e a P3 (recomendações contra rank) precisa dele; essa versão existe, como agregada. Mais fina, por jogo e gênero (ou jogo e idioma), repetiria recomendações e conquistas em cada gênero e somaria duas vezes o mesmo jogo, e o dado não traz medida por gênero. Por jogo e dia não existe: a coleta é um retrato único, sem histórico de rank.
 
@@ -179,7 +180,7 @@ A varredura completa, com as rivais eliminadas e as pendentes, está no `explora
 | Dimensão | Chave | Atributos para filtrar ou agrupar | Por que vale para o jogo |
 |:--|:--|:--|:--|
 | `dim_data` | a própria data | `ano`, `trimestre`, `mes`, `dia_semana` | Um jogo tem uma data de lançamento. Cobre `{python} d0.strftime("%d/%m/%Y")` a `{python} d1.strftime("%d/%m/%Y")` (`{python} n(dias)` dias), inclusive os sem lançamento. |
-| `dim_jogo` | `jogo_sk` | `grupo` (indie ou não), `gratuito`, `controller_support`, `nome` | É o próprio jogo. |
+| `dim_jogo` | `jogo_sk` | `grupo` (indie ou não), `gratuito`, `controller_support`, `nome`, `rank` | É o próprio jogo. O `rank` é a posição dele na lista naquele retrato: depende dos outros jogos da lista e, com a quarentena, tem buracos, então é atributo do jogo e não medida. |
 | `dim_faixa_etaria` | `faixa_etaria_sk` | `faixa_etaria`, `entidade` (`{python} n(linhas["dim_faixa_etaria"])` combinações) | Um jogo tem uma faixa etária e a entidade que a deu. |
 | `dim_qualidade_dado` | `qualidade_sk` | `preco_convertido`, `preco_imputado`, `recomendacoes_imputadas`, `conquistas_imputadas` (`{python} n(linhas["dim_qualidade_dado"])` combinações) | Os indicadores dizem como o valor daquele jogo foi obtido. |
 
@@ -192,11 +193,10 @@ Não viraram dimensão: a data da coleta (constante, retrato único) e desenvolv
 | `recomendacoes` | aditiva | soma sem problema |
 | `conquistas`, `dlcs`, `pacotes` | aditiva | contagens por jogo: soma sem problema |
 | `preco_brl` | não aditiva | preço de tabela de cada jogo: somar entre jogos não dá o preço do ano. A agregada guarda a soma e a contagem dos pagos, e a média sai da divisão. Os gratuitos (R$ 0) ficam fora. |
-| `rank` | não aditiva (ordinal) | é a posição na lista: não se soma nem se tira média. A soma aparece na conferência só como checagem de integridade. |
 
 **5. O que é de outra granularidade.** Gêneros, categorias, idiomas, desenvolvedoras e publicadoras são listas: um jogo tem vários, então medem uma unidade mais fina (jogo e gênero). Ficaram como texto na `dim_jogo`, sem tabela própria; a coluna `grupo` (indie) já sai do gênero. Para filtrar por gênero seria preciso uma ponte jogo-gênero, que não foi feita.
 
-**6. A fato agregada: `fato_jogos_ano_grupo`.** Atende a P1. Granularidade: um ano de lançamento e um grupo (indie ou não). Colunas: `jogos`, `jogos_gratis`, `jogos_pagos`, `soma_preco_pagos`, `recomendacoes`. Filtros que ficam: nenhum, entram todos os jogos da trusted. Chave da linha atômica que se perde: `jogo_sk` (e o `appid`), junto com rank, faixa etária e indicadores de qualidade. Ela é conferida contra a `fato_jogos` (contagem, gratuitos, soma de preço e soma de recomendações).
+**6. A fato agregada: `fato_jogos_ano_grupo`.** Atende a P1. Granularidade: um ano de lançamento e um grupo (indie ou não). Colunas: `jogos`, `jogos_gratis`, `jogos_pagos`, `soma_preco_pagos`, `recomendacoes`. Filtros que ficam: nenhum, entram todos os jogos da trusted. Chave da linha atômica que se perde: `jogo_sk` (e o `appid` e o `rank`, que moram na `dim_jogo`), junto com a faixa etária e indicadores de qualidade. Ela é conferida contra a `fato_jogos` (contagem, gratuitos, soma de preço e soma de recomendações).
 
 **O desenho `{python} "bate" if bate_desenho else "NÃO BATE"` com `data/gold/`:** `{python} len(DESENHO)` tabelas no desenho e `{python} len(arquivos)` arquivos no gold. Linhas: `dim_data` `{python} n(linhas["dim_data"])`, `dim_jogo` `{python} n(linhas["dim_jogo"])`, `dim_faixa_etaria` `{python} n(linhas["dim_faixa_etaria"])`, `dim_qualidade_dado` `{python} n(linhas["dim_qualidade_dado"])`, `fato_jogos` `{python} n(linhas["fato_jogos"])`, `fato_jogos_ano_grupo` `{python} n(linhas["fato_jogos_ano_grupo"])`.
 
