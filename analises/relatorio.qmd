@@ -96,6 +96,19 @@ assert p_indie < p_nao, "o indie pago deixou de custar menos"
 assert pos.rank_mediano[4] < pos.rank_mediano[1], "os mais recomendados deixaram de ficar mais perto do topo"
 assert amp_idade < (pos.rank_mediano[1] - pos.rank_mediano[4]) / 2, "a idade passou a pesar tanto quanto as recomendações"
 
+# Os gráficos da história, os mesmos dos slides (src/graficos.py, que lê do catálogo).
+import sys
+sys.path.insert(0, "src")
+import graficos as gr
+
+# Os títulos de cada quadro, os mesmos dos slides, ao lado do número que os sustenta.
+T = gr.titulos()
+dif_ano = pa["não indie"] - pa["indie"]
+ano_menor, dif_menor = int(dif_ano.idxmin()), float(dif_ano.min())
+cruza_zero = " e até o zero" if G["P1b"]["ic95"][0] < 0 < G["P1b"]["ic95"][1] else ""
+amp_recs = pos.rank_mediano.max() - pos.rank_mediano.min()
+fator_raiz = (1000 / n_guardados) ** 0.5   # regra da raiz (aula de Análise), com cerca de mil guardados
+
 # O destaque, o mesmo em todos os gráficos: o indie (ou o grupo que a frase manda olhar) em azul.
 plt.rcParams.update({"figure.figsize": (6, 1.6), "axes.spines.top": False, "axes.spines.right": False,
                      "font.size": 9})
@@ -107,87 +120,96 @@ plt.rcParams.update({"figure.figsize": (6, 1.6), "axes.spines.top": False, "axes
 
 **Para quem:** o gestor de um estúdio indie que vai decidir o preço de lançamento de um jogo pago.
 
-**A ideia em uma frase:** no topo da Steam, os indies são dois terços dos jogos e o indie pago típico custa
-`{python} reais(p_indie)`, abaixo dos `{python} reais(p_nao)` dos demais; lançar perto desse preço deixa o
-estúdio no padrão de quem já está lá, e o que acompanha a posição na lista são as recomendações, não a idade
-do jogo.
+**A ideia em uma frase:** no topo da Steam, onde dois em cada três jogos são indies, o indie pago típico custa
+`{python} reais(p_indie)`, abaixo dos `{python} reais(p_nao)` dos demais; lancem perto desse preço, meçam o resultado
+pelas recomendações e confirmem com uma coleta maior antes de tratar o preço menor como regra.
 
 O dado são os `{python} numero(n_jogos)` jogos mais bem avaliados da Steam (lista do SteamDB, com pelo menos 500
 avaliações), coletados em 03/10/2026. A maioria indie se confirmou nos `{python} numero(n_guardados)` jogos
 guardados antes da exploração. A diferença de preço e o peso das recomendações aparecem na lista inteira, mas
 a parte guardada é pequena demais para confirmá-los: a última seção diz o que fazer com isso.
 
-## Dois em cada três jogos do topo da Steam são indies
+## `{python} T["participacao"]`
 
-Dos `{python} numero(n_jogos)` jogos da lista, `{python} numero(por_grupo["indie"])` são indies
-(`{python} pct(indie)`). Nos `{python} numero(n_guardados)` jogos separados por sorteio antes da exploração, a
-fatia foi de `{python} pct(G["P1a"]["estimativa"], 1)`, com intervalo de 95% de `{python} ic("P1a", 1, pct)`:
-inteiro acima de 50%. A hipótese de que os indies são a maioria está **confirmada**.
+Há espaço para um estúdio indie no topo. Dos `{python} numero(n_jogos)` jogos da lista,
+`{python} numero(por_grupo["indie"])` são indies (`{python} pct(indie)`). Nos `{python} numero(n_guardados)` jogos
+separados por sorteio antes da exploração, a fatia foi de `{python} pct(G["P1a"]["estimativa"], 1)`, com intervalo
+de 95% de `{python} ic("P1a", 1, pct)`: inteiro acima de 50%. A hipótese de que os indies são a maioria está
+**confirmada**.
 
 ```{python}
-#| label: fig-indie
+#| label: fig-participacao
 #| fig-cap: "Jogos da lista por grupo."
-df = consulta("num_jogos", ["grupo"]).sort_values("num_jogos", ascending=False)
-ax = sns.barplot(data=df, x="num_jogos", y="grupo", hue="grupo", saturation=1, legend=False,
-                 palette={"indie": AZUL, "não indie": CINZA})
-ax.bar_label(ax.containers[0], fmt="%d", padding=3)
-ax.bar_label(ax.containers[1], fmt="%d", padding=3)
-ax.set(xlabel="jogos na lista", ylabel="")
+gr.participacao("relatorio")
 plt.show()
 ```
 
-## O indie pago típico custa `{python} reais(p_indie)`, `{python} reais(p_nao - p_indie)` a menos que o não indie
+## `{python} T["preco"]`
 
-Entre os jogos pagos, a mediana do indie é `{python} reais(p_indie)` e a do não indie, `{python} reais(p_nao)`.
-O indie fica abaixo `{python} "em todos os 6 últimos anos" if anos_abaixo == 6 else f"em {anos_abaixo} dos 6 últimos anos"` de
-lançamento (anexo), então a diferença não é efeito de alguns anos. Os gratuitos ficam fora da conta: são `{python} pct(gratis["indie"])` dos indies e
-`{python} pct(gratis["não indie"])` dos não indies.
-
-Na parte guardada, a diferença foi de `{python} reais(G["P1b"]["estimativa"])`, com intervalo de 95% de
-`{python} ic("P1b", 2, lambda v, c: reais(v))`. O limite que mudaria a decisão, escrito antes do cálculo, é
-`{python} reais(LIM["P1b"]["limite"])`: menos que isso não muda a faixa de preço. O intervalo cruza o limite, e
-**os dados não decidem**: com `{python} numero(G["P1b"]["n_nao_indie"])` não indies na parte guardada, a mediana
-deles varia demais.
+Para quem vai definir o preço, a questão é outra. Entre os jogos pagos, a mediana do indie é
+`{python} reais(p_indie)`, e a do não indie, `{python} reais(p_nao)`. Os gratuitos ficam fora da conta: são
+`{python} pct(gratis["indie"])` dos indies e `{python} pct(gratis["não indie"])` dos não indies. É essa distância
+que as próximas seções examinam.
 
 ```{python}
 #| label: fig-preco
-#| fig-cap: "Preço mediano dos jogos pagos, por grupo, em R$."
-df = preco.reset_index().sort_values("preco_mediano_pago", ascending=False)
-ax = sns.barplot(data=df, x="preco_mediano_pago", y="grupo", hue="grupo", saturation=1, legend=False,
-                 palette={"indie": AZUL, "não indie": CINZA})
-for c in ax.containers:
-    ax.bar_label(c, labels=[reais(v) for v in c.datavalues], padding=3)
-ax.set(xlabel="preço mediano dos pagos, R$", ylabel="", xlim=(0, p_nao * 1.3))
+#| fig-cap: "Preço mediano dos jogos pagos, por grupo."
+gr.preco("relatorio")
 plt.show()
 ```
 
-## A posição acompanha as recomendações, e não a idade do jogo
+{{< pagebreak >}}
 
-Separando os jogos em quatro faixas iguais de recomendações, a posição mediana vai de
-`{python} numero(pos.rank_mediano[1])`º, no quarto menos recomendado, a `{python} numero(pos.rank_mediano[4])`º, no
-mais recomendado. Já entre as faixas de ano de lançamento, a posição mediana muda só
-`{python} numero(amp_idade)` posições.
+## `{python} T["preco_por_ano"]`
 
-Na parte guardada, a correlação de postos entre recomendações e posição foi de
+A diferença não é efeito de um ano só. Em cada ano de lançamento de 2020 a 2025, a mediana paga do indie fica
+abaixo da do não indie. A distância muda de um ano para outro e é menor em `{python} ano_menor`
+(`{python} reais(dif_menor)`), mas a linha do indie não cruza a do não indie. Os valores estão no anexo.
+
+```{python}
+#| label: fig-preco-ano
+#| fig-cap: "Preço mediano dos jogos pagos por ano de lançamento, 2020 a 2025."
+gr.preco_por_ano("relatorio")
+plt.show()
+```
+
+## `{python} T["incerteza_preco"]`
+
+A lista inteira contém os jogos que sugeriram essa hipótese, e por isso não a confirma. Quem confirma são os
+`{python} numero(n_guardados)` jogos guardados antes da exploração, contra a menor diferença que mudaria o preço,
+`{python} reais(LIM["P1b"]["limite"])`, escrita no `analise.py` antes do cálculo. Ali, a diferença foi de
+`{python} reais(G["P1b"]["estimativa"])`, com intervalo de 95% de `{python} ic("P1b", 2, lambda v, c: reais(v))`.
+O intervalo cruza o mínimo`{python} cruza_zero`, e **os dados não decidem**: com só
+`{python} numero(G["P1b"]["n_nao_indie"])` não indies na parte guardada, a mediana deles varia demais. A parte
+explorada aparece no gráfico como contexto: ela sugeriu a hipótese e não pode confirmá-la.
+
+```{python}
+#| label: fig-incerteza
+#| fig-cap: "Diferença entre as medianas pagas (não indie menos indie), com o intervalo de 95%, e o mínimo que mudaria o preço."
+gr.incerteza_preco("relatorio")
+plt.show()
+```
+
+{{< pagebreak >}}
+
+## `{python} T["posicao"]`
+
+Para medir o lançamento, a posição na lista acompanha as recomendações. Do quartil menos recomendado ao mais
+recomendado, a posição mediana vai de `{python} numero(pos.rank_mediano[1])`º a `{python} numero(pos.rank_mediano[4])`º,
+uma diferença de `{python} numero(amp_recs)` posições. Pelo ano de lançamento, ela muda só
+`{python} numero(amp_idade)`. Na parte guardada, a correlação de postos entre recomendações e posição foi de
 `{python} numero(G["P3a"]["estimativa"], 2)` (intervalo de `{python} ic("P3a")`), e a entre data e posição, de
 `{python} numero(G["P2"]["estimativa"], 2)` (intervalo de `{python} ic("P2")`). As duas vão no sentido previsto, mas
 os intervalos cruzam os limites (−0,30 e ±0,15): **os dados não decidem**.
 
 ```{python}
 #| label: fig-posicao
-#| fig-cap: "Posição mediana na lista (1 é o topo) por quartil de recomendações."
-df = pos.reset_index()
-df["faixa"] = df.quartil_recomendacoes.map(lambda q: f"{q}º quartil")
-ax = sns.barplot(data=df, x="rank_mediano", y="faixa", hue="faixa", saturation=1, legend=False,
-                 palette={f"{q}º quartil": AZUL if q == 4 else CINZA for q in range(1, 5)})
-for c in ax.containers:
-    ax.bar_label(c, labels=[f"{numero(v)}º" for v in c.datavalues], padding=3)
-ax.set(xlabel="posição mediana (menor é melhor)", ylabel="", xlim=(0, pos.rank_mediano.max() * 1.2))
-plt.gcf().set_size_inches(6, 2.0)
+#| fig-cap: "Posição mediana na lista (1 é o topo), por quartil de recomendações e por faixa de ano de lançamento."
+gr.posicao("relatorio")
 plt.show()
 ```
 
-## Lancem perto de `{python} reais(p_indie)`, cuidem das recomendações e confirmem com uma coleta maior
+## Lancem perto de `{python} reais(p_indie)`, meçam pelas recomendações e confirmem com 5.000 jogos
 
 **O que este relatório não prova.** A lista é só dos jogos que já chegaram ao topo: ela não mostra os indies
 baratos que não chegaram, e por isso não diz que cobrar menos *leva* ao topo. É um retrato de um dia, e a
@@ -195,11 +217,12 @@ posição de um jogo depende dos outros jogos da lista. `{python} pct(convertido
 e foram convertidos com taxas fixas, que a equipe ainda não validou. E, das cinco hipóteses, só a maioria indie
 se confirmou na parte guardada; nas outras quatro, os `{python} numero(n_guardados)` jogos não bastaram.
 
-**O pedido.** Usem `{python} reais(p_indie)` como referência para o preço de lançamento, porque é o preço típico
-dos indies que estão no topo, e meçam o resultado pelas recomendações, não pela idade do jogo. Antes de tratar o
-preço abaixo dos não indies como regra, autorizem uma coleta com os 5.000 jogos da lista (`TARGET_APPS=5000`,
-cerca de duas horas): a parte guardada passa a ter cerca de mil jogos, o suficiente para a diferença de preço
-sair de "os dados não decidem".
+**O pedido.** Voltando ao começo: há espaço para o indie no topo, e quem está lá cobra perto de
+`{python} reais(p_indie)`. Usem esse valor como referência para o preço de lançamento e meçam o resultado pelas
+recomendações, e não pela idade do jogo. Antes de tratar o preço abaixo dos não indies como regra, autorizem uma
+coleta com os 5.000 jogos da lista (`TARGET_APPS=5000`, cerca de duas horas). A parte guardada passa a ter cerca de
+mil jogos, e, pela regra da raiz da aula de Análise, o intervalo fica cerca de `{python} numero(fator_raiz, 1)` vezes
+mais estreito: a diferença de preço tem chance de sair de "os dados não decidem".
 
 {{< pagebreak >}}
 
@@ -255,4 +278,4 @@ dados não decidem". O painel é o `painel.py`, então os números da Visão ger
 parte.
 
 **Uso de IA.** Claude (Anthropic), no Claude Code: adaptar os templates do RetailCo ao projeto, escrever o
-`analise.py` e propor os limites, revisados pela equipe, conferir o pipeline num clone limpo e rascunhar este relatório.
+`analise.py` e propor os limites, revisados pela equipe, conferir o pipeline num clone limpo, montar os gráficos da história (`src/graficos.py`) e rascunhar este relatório e os slides.

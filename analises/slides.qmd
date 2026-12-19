@@ -1,0 +1,263 @@
+---
+lang: pt-BR
+keep-typ: false
+format:
+  typst:
+    papersize: presentation-16-9
+    margin:
+      x: 1.7cm
+      y: 1.3cm
+    fontsize: 22pt
+    include-in-header:
+      - text: |
+          #show image: set image(width: 100%)
+execute:
+  echo: false
+  warning: false
+---
+
+<!--
+Slides da apresentação da Etapa 3. Rodam a partir da raiz do projeto (o _quarto.yml usa
+execute-dir: project), depois do model.py e do analise.py:
+
+    uv run quarto render analises/slides.qmd
+
+Como o relatório, os números saem do catálogo (src/catalogo.py) e da análise
+(data/analise/hipoteses.json). Nenhuma fórmula de métrica é escrita aqui.
+-->
+
+```{python}
+#| label: preparacao
+#| output: false
+%run src/catalogo.py
+import json
+from pathlib import Path
+
+import duckdb
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+AZUL, CINZA = "#2563EB", "#94A3B8"
+
+
+def numero(valor, casas=0):
+    return f"{valor:,.{casas}f}".replace(",", "_").replace(".", ",").replace("_", ".")
+
+
+def pct(fracao, casas=0):
+    return numero(fracao * 100, casas) + "%"
+
+
+def reais(valor):
+    return "R$ " + numero(valor, 2)
+
+
+H = json.loads(Path("data/analise/hipoteses.json").read_text(encoding="utf-8"))
+G, LIM = H["guardada"], H["limites"]
+
+
+def ic(chave, casas=2, fmt=numero):
+    a, b = G[chave]["ic95"]
+    return f"{fmt(a, casas)} a {fmt(b, casas)}"
+
+
+# Do catálogo, e não de uma digitação
+n_jogos = consulta("num_jogos")
+indie = consulta("participacao_indie")
+por_grupo = consulta("num_jogos", ["grupo"]).set_index("grupo").num_jogos
+preco = consulta(["preco_mediano_pago", "num_jogos"], ["grupo"], "NOT gratuito").set_index("grupo")
+p_indie, p_nao = preco.preco_mediano_pago["indie"], preco.preco_mediano_pago["não indie"]
+pos = consulta(["rank_mediano", "recomendacoes_medianas"], ["quartil_recomendacoes"]).set_index("quartil_recomendacoes")
+idade = consulta(["rank_mediano", "num_jogos"], ["faixa_lancamento"]).set_index("faixa_lancamento")
+amp_idade = idade.rank_mediano.max() - idade.rank_mediano.min()
+convertidos = consulta("participacao_preco_convertido")
+n_guardados = G["P1a"]["n"]
+n_metricas = len(CATALOGO["metricas"])
+n_kpis = sum("kpi" in m for m in CATALOGO["metricas"].values())
+n_fatos = len(CATALOGO["fatos"])
+
+# Contagens das camadas
+con_d = duckdb.connect()
+n_registros = sum(1 for _ in Path("data/raw/steam-appdetails.jsonl").open(encoding="utf-8"))
+n_trusted = con_d.sql("SELECT COUNT(*) FROM 'data/trusted/jogos.parquet'").fetchall()[0][0]
+n_quar = con_d.sql("SELECT COUNT(*) FROM 'data/quarentena/rejeitados.parquet'").fetchall()[0][0]
+n_tipo = con_d.sql("SELECT COUNT(*) FROM 'data/quarentena/rejeitados.parquet' WHERE motivo LIKE '%type_fora_dominio%'").fetchall()[0][0]
+moedas = set()
+for _linha in Path("data/raw/steam-appdetails.jsonl").open(encoding="utf-8"):
+    _d = json.loads(_linha) if _linha.strip() else {}
+    _po = ((_d.get("data") or {}).get("price_overview")) if isinstance(_d, dict) else None
+    if isinstance(_po, dict) and _po.get("currency"):
+        moedas.add(_po["currency"])
+n_moedas = len(moedas)
+n_tabelas_gold = len(list(Path("data/gold").glob("*.parquet")))
+n_fato = con_d.sql("SELECT COUNT(*) FROM 'data/gold/fato_jogos.parquet'").fetchall()[0][0]
+
+# Os gráficos e os títulos da história, os mesmos do relatório (src/graficos.py)
+import sys
+sys.path.insert(0, "src")
+import graficos as gr
+T = gr.titulos()
+gratis = consulta("participacao_gratuitos", ["grupo"]).set_index("grupo").participacao_gratuitos
+pa = consulta("preco_mediano_pago", ["ano", "grupo"], "ano BETWEEN 2020 AND 2025").pivot(
+    index="ano", columns="grupo", values="preco_mediano_pago")
+dif_ano = pa["não indie"] - pa["indie"]
+ano_menor, dif_menor = int(dif_ano.idxmin()), float(dif_ano.min())
+```
+
+```{=typst}
+#v(1fr)
+#align(center)[
+  #text(size: 38pt, weight: "bold")[Da gold ao cliente]
+  #v(0.3em)
+  #text(size: 26pt)[O que cobrar por um jogo indie na Steam]
+  #v(1.4em)
+  #text(size: 19pt, fill: rgb("#475569"))[Introdução à Ciência de Dados · Sistemas de Informação · IFMA \
+  Prof. Dr. Josenildo Silva · Etapa 3 · 21/12/2026]
+  #v(1em)
+  #text(size: 19pt)[José Carlos Chaves Brasil Júnior · Rudney Gabriel Gonçalves Fonseca]
+]
+#v(1fr)
+```
+
+{{< pagebreak >}}
+
+## Quem decide, e a ideia
+
+**Quem decide:** o gestor de um estúdio indie que vai escolher o preço de lançamento de um jogo pago.
+
+**A ideia:** no topo da Steam, onde dois em cada três jogos são indies, o indie pago típico custa
+**`{python} reais(p_indie)`**, abaixo dos `{python} reais(p_nao)` dos demais; lancem perto desse preço,
+meçam o resultado pelas recomendações e confirmem com uma coleta maior antes de tratar o preço menor como regra.
+
+{{< pagebreak >}}
+
+## 1. A fonte: a Steam, com a lista de IDs guardada
+
+- **O que é:** os `{python} numero(n_registros)` jogos mais bem avaliados do SteamDB (pelo menos 500 avaliações), com os detalhes vindos da API `appdetails` da Steam.
+- **Decisão:** a lista de IDs é **dado de entrada**, salva à mão com a data no nome (`ids-steamdb-20261003.csv`). O SteamDB bloqueia script (403), então só a API da Steam é consultada.
+- **Por quê:** o ranking muda o tempo todo. Sem a data, ninguém sabe de que momento é o universo analisado, e a coleta não se repetiria.
+- **Coleta que aguenta falha:** o ritmo é limitado, o 429 espera e a coleta retoma de onde parou.
+
+{{< pagebreak >}}
+
+## 2. A trusted: `{python} numero(n_registros)` viram `{python} numero(n_trusted)` jogos validados
+
+- **Quarentena, e não parar tudo:** `{python} numero(n_quar)` linhas saem com o motivo anotado. `{python} numero(n_tipo)` delas são demos, DLCs e mods: o ranking mistura tipos, e o contrato aceita só `game`. Parar o pipeline jogaria fora os jogos bons.
+- **Estimativa com marca:** valor ausente é imputado e leva um indicador (`*_imputada`). Quem precisa do valor exato filtra.
+- **Faixa etária "0":** só vale se alguma entidade a confirma. Sem isso, é ausência de dado.
+- **Moeda:** a loja respondeu em `{python} n_moedas` moedas. O que não é real é convertido com taxas **assumidas pela equipe**, e a moeda sem taxa vai para a quarentena. `{python} pct(convertidos)` dos preços são convertidos, e esse é um limite que vamos dizer.
+
+{{< pagebreak >}}
+
+## 3. A gold: um jogo por linha, em `{python} numero(n_tabelas_gold)` tabelas
+
+- **Granularidade:** uma linha por **jogo da lista**. Por ano ou por grupo, o jogo se perderia (e a posição precisa dele). Por gênero, o mesmo jogo seria somado várias vezes.
+- **Decisões:** a posição (`rank`) é **atributo do jogo**, e não medida: não se soma. Gêneros e idiomas ficam como texto, porque são de outra granularidade. O preço guarda soma e contagem na agregada, e a média sai da divisão.
+- **Agregada:** `fato_jogos_ano_grupo`, de onde sai a comparação indie contra não indie.
+- **Confiança:** o `model.py` confere contagem e soma contra a trusted e **para sem gravar** se algo não bater.
+
+{{< pagebreak >}}
+
+## 4. O catálogo: uma definição por métrica, em um só lugar
+
+- **`{python} n_metricas` métricas** em **`{python} n_fatos` fatos**, cada uma com fórmula, filtro e a granularidade da fato.
+- **Conferência:** cada métrica foi checada contra um número confiável, a trusted lida direto, antes de entrar.
+- **`{python} n_kpis` KPIs, cada um com o objetivo da gestão:** participação indie (há espaço para o estúdio?), participação de gratuitos (lançar pago ou gratuito?) e preço mediano pago (onde posicionar o preço?).
+- **Uma fonte só:** o painel e o relatório **leem do catálogo** e não escrevem fórmula. Métrica nova entra uma vez, e os dois a veem.
+
+{{< pagebreak >}}
+
+## `{python} T["participacao"]`
+
+```{python}
+gr.participacao("slide")
+plt.show()
+```
+
+Na **parte guardada**: **`{python} pct(G["P1a"]["estimativa"], 1)`**, intervalo de 95% de `{python} ic("P1a", 1, pct)`, inteiro acima de 50%. **Confirmada.**
+
+{{< pagebreak >}}
+
+## `{python} T["preco"]`
+
+```{python}
+gr.preco("slide")
+plt.show()
+```
+
+Mediana dos jogos pagos. Os gratuitos ficam fora: `{python} pct(gratis["indie"])` dos indies e `{python} pct(gratis["não indie"])` dos não indies.
+
+{{< pagebreak >}}
+
+## `{python} T["preco_por_ano"]`
+
+```{python}
+gr.preco_por_ano("slide")
+plt.show()
+```
+
+A distância muda, e é menor em `{python} ano_menor` (`{python} reais(dif_menor)`), mas o indie nunca passa o não indie.
+
+{{< pagebreak >}}
+
+## `{python} T["incerteza_preco"]`
+
+```{python}
+gr.incerteza_preco("slide")
+plt.show()
+```
+
+Com só `{python} numero(G["P1b"]["n_nao_indie"])` não indies na parte guardada, o intervalo cruza os `{python} reais(LIM["P1b"]["limite"])` fixados antes: **os dados não decidem**.
+
+{{< pagebreak >}}
+
+## `{python} T["posicao"]`
+
+```{python}
+gr.posicao("slide")
+plt.show()
+```
+
+Na parte guardada, o sentido se repete, mas os intervalos cruzam os limites: **os dados não decidem** (4 das 5 hipóteses).
+
+{{< pagebreak >}}
+
+## O que o dado não prova
+
+- **A lista só tem quem chegou ao topo.** Os indies baratos que não chegaram não aparecem, então não dizemos que cobrar menos *leva* ao topo.
+- **É um retrato de um dia** (03/10/2026), e a posição de um jogo depende dos outros da lista.
+- **O ano é o de lançamento**, e não o de vendas: "2025 contra 2024" compara jogos lançados em cada ano que estão na lista.
+- **`{python} pct(convertidos)` dos preços são convertidos** com taxas fixas, que ainda não validamos.
+- **A parte guardada é pequena** (`{python} numero(n_guardados)` jogos): só a maioria indie se confirmou. Nas outras quatro hipóteses, faltou dado.
+
+{{< pagebreak >}}
+
+## O pedido
+
+1. **Usem `{python} reais(p_indie)` como referência** para o preço de lançamento: é o preço típico dos indies que já estão no topo.
+2. **Meçam o resultado pelas recomendações**, e não pela idade do jogo.
+3. **Autorizem uma coleta com os 5.000 jogos da lista** (`TARGET_APPS=5000`, cerca de duas horas): a parte guardada passa a ter cerca de mil jogos, e a diferença de preço sai de "os dados não decidem".
+4. **Antes disso, não tratem "indie mais barato" como regra.**
+
+{{< pagebreak >}}
+
+## O painel ao vivo
+
+- **Visão geral:** 5 cartões, os jogos lançados em 2025 contra os de 2024, em % ou p.p.
+- **Preço:** quanto custa o jogo pago típico, indie e não indie.
+- **Posição:** o que acompanha a posição na lista.
+- Cada número vem do **catálogo**, e cada título diz o achado.
+
+*Aberto no computador da equipe, para responder a uma pergunta do professor.*
+
+{{< pagebreak >}}
+
+```{=typst}
+#v(1fr)
+#align(center)[
+  #text(size: 38pt, weight: "bold")[Perguntas?]
+  #v(0.8em)
+  #text(size: 20pt, fill: rgb("#475569"))[github.com/jjuniorbrasil/steam-analysis]
+]
+#v(1fr)
+```

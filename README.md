@@ -31,6 +31,8 @@ Não há `cp .env.example .env`: a fonte não exige chave. O `ingest.py` leva ce
 
 **Abrir o painel.** Depois do `src/painel.py`, abra `painel/painel.html` no navegador, com internet (as bibliotecas de gráfico vêm de CDN). Se o navegador bloquear o arquivo local, sirva a pasta: `uv run python -m http.server 8000 -d painel` e abra `http://localhost:8000/painel.html`.
 
+**Slides da apresentação.** `uv run quarto render analises/slides.qmd` gera `analises/slides.pdf`, com os mesmos gráficos do relatório (`src/graficos.py`).
+
 Os relatórios das etapas anteriores continuam renderizando: `uv run quarto render docs/relatorio-etapa1.qmd` e `uv run quarto render docs/relatorio-etapa2.qmd`.
 
 **Qual Quarto roda.** O Quarto é dependência do projeto (`quarto-cli` no `pyproject.toml` e no `uv.lock`, versão 1.11.9). O `uv sync` o instala em `.venv/bin/quarto`, e o `uv run` põe `.venv/bin` no início do `PATH`. Por isso `uv run quarto render` usa sempre o Quarto do projeto, mesmo que a máquina tenha outro Quarto instalado, e funciona numa máquina sem Quarto nenhum. Para conferir: `uv run quarto --version`.
