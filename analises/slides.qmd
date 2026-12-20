@@ -89,6 +89,11 @@ for _linha in Path("data/raw/steam-appdetails.jsonl").open(encoding="utf-8"):
     if isinstance(_po, dict) and _po.get("currency"):
         moedas.add(_po["currency"])
 n_moedas = len(moedas)
+_fichas = [json.loads(l) for l in Path("data/raw/steam-appdetails.jsonl").open(encoding="utf-8") if l.strip()]
+_fichas = [f["data"] for f in _fichas if f.get("success") and isinstance(f.get("data"), dict)]
+pct_metacritic = sum("metacritic" not in f for f in _fichas) / len(_fichas)
+colunas_trusted = [c[0] for c in con_d.sql("DESCRIBE SELECT * FROM 'data/trusted/jogos.parquet'").fetchall()]
+n_colunas = len(colunas_trusted)
 n_tabelas_gold = len(list(Path("data/gold").glob("*.parquet")))
 n_fato = con_d.sql("SELECT COUNT(*) FROM 'data/gold/fato_jogos.parquet'").fetchall()[0][0]
 
@@ -131,25 +136,46 @@ meçam o resultado pelas recomendações e confirmem com uma coleta maior antes 
 
 {{< pagebreak >}}
 
-## 1. A fonte: a Steam, com a lista de IDs guardada
+## 1. A fonte: a lista do SteamDB e a API da Steam
 
-- **O que é:** os `{python} numero(n_registros)` jogos mais bem avaliados do SteamDB (pelo menos 500 avaliações), com os detalhes vindos da API `appdetails` da Steam.
-- **Decisão:** a lista de IDs é **dado de entrada**, salva à mão com a data no nome (`ids-steamdb-20261003.csv`). O SteamDB bloqueia script (403), então só a API da Steam é consultada.
-- **Por quê:** o ranking muda o tempo todo. Sem a data, ninguém sabe de que momento é o universo analisado, e a coleta não se repetiria.
-- **Coleta que aguenta falha:** o ritmo é limitado, o 429 espera e a coleta retoma de onde parou.
-
-{{< pagebreak >}}
-
-## 2. A trusted: `{python} numero(n_registros)` viram `{python} numero(n_trusted)` jogos validados
-
-- **Quarentena, e não parar tudo:** `{python} numero(n_quar)` linhas saem com o motivo anotado. `{python} numero(n_tipo)` delas são demos, DLCs e mods: o ranking mistura tipos, e o contrato aceita só `game`. Parar o pipeline jogaria fora os jogos bons.
-- **Estimativa com marca:** valor ausente é imputado e leva um indicador (`*_imputada`). Quem precisa do valor exato filtra.
-- **Faixa etária "0":** só vale se alguma entidade a confirma. Sem isso, é ausência de dado.
-- **Moeda:** a loja respondeu em `{python} n_moedas` moedas. O que não é real é convertido com taxas **assumidas pela equipe**, e a moeda sem taxa vai para a quarentena. `{python} pct(convertidos)` dos preços são convertidos, e esse é um limite que vamos dizer.
+- **A lista:** o ranking dos jogos **mais bem avaliados** do SteamDB (pelo menos 500 avaliações), aberto num navegador à parte e salvo à mão: 5.000 IDs, num arquivo com a data no nome (`ids-steamdb-20261003.csv`).
+- **Por que à mão:** o SteamDB bloqueia script (403). O arquivo é **dado de entrada** do projeto, e a data diz de que momento é o ranking, que muda o tempo todo.
+- **A API:** com os IDs, o `ingest.py` consulta a `appdetails` da Steam para os `{python} numero(n_registros)` primeiros da lista. O ritmo é limitado, o 429 espera e a coleta retoma de onde parou.
 
 {{< pagebreak >}}
 
-## 3. A gold: um jogo por linha, em `{python} numero(n_tabelas_gold)` tabelas
+## 2. A trusted: as principais decisões
+
+- **Só as colunas da pergunta:** das dezenas de campos da ficha, ficam 17. A `metacritic` sai, com `{python} pct(pct_metacritic)` de nulos: só tem nota o jogo que a crítica avaliou.
+- **`ratings` não era nota:** são faixas etárias dadas por órgãos diferentes. Ela preencheu a `required_age`, que vinha "0" na maioria, e virou `entidade_faixa_etaria`, quem deu a idade.
+- **Moeda:** a loja respondeu em `{python} n_moedas` moedas, e o preço vai a real com taxas **assumidas pela equipe** (valores redondos, e não a cotação do dia). `{python} pct(convertidos)` dos preços são convertidos.
+- **Quarentena, e não parar tudo:** `{python} numero(n_quar)` linhas saem com o motivo anotado; `{python} numero(n_tipo)` são demos, DLCs e mods.
+
+{{< pagebreak >}}
+
+## 3. A trusted: `{python} numero(n_trusted)` jogos, `{python} n_colunas` colunas, um contrato
+
+```{=typst}
+#block(inset: (top: 0.2em, bottom: 0.4em))[
+  #set text(size: 19pt)
+  #set par(justify: false)
+  #show raw: set text(size: 1.15em)
+  #grid(columns: (auto, 1fr), column-gutter: 1em, row-gutter: 0.55em,
+    [*Identificação*], [`rank` · `appid` · `name` · `type`],
+    [*Idade*], [`required_age` · `entidade_faixa_etaria`],
+    [*Preço*], [`is_free` · `price_brl`],
+    [*Avaliação*], [`recommendations` · `achievements`],
+    [*Conteúdo*], [`dlc` · `packages` · `controller_support` · `developers` · `publishers` · `categories` · `genres` · `release_date` · `supported_languages`],
+    text(fill: rgb("#2563EB"))[*Criadas pela equipe*], text(fill: rgb("#2563EB"))[`preco_convertido` · `price_brl_imputada` · `recommendations_imputada` · `achievements_imputada` · `Indie`],
+  )
+]
+```
+
+**O contrato** valida cada linha antes de gravar. Exemplo de regra: jogo grátis custa zero, e só jogo grátis custa zero.
+
+{{< pagebreak >}}
+
+## 4. A gold: um jogo por linha, em `{python} numero(n_tabelas_gold)` tabelas
 
 - **Granularidade:** uma linha por **jogo da lista**. Por ano ou por grupo, o jogo se perderia (e a posição precisa dele). Por gênero, o mesmo jogo seria somado várias vezes.
 - **Decisões:** a posição (`rank`) é **atributo do jogo**, e não medida: não se soma. Gêneros e idiomas ficam como texto, porque são de outra granularidade. O preço guarda soma e contagem na agregada, e a média sai da divisão.
@@ -158,7 +184,7 @@ meçam o resultado pelas recomendações e confirmem com uma coleta maior antes 
 
 {{< pagebreak >}}
 
-## 4. O catálogo: uma definição por métrica, em um só lugar
+## 5. O catálogo: uma definição por métrica, em um só lugar
 
 - **`{python} n_metricas` métricas** em **`{python} n_fatos` fatos**, cada uma com fórmula, filtro e a granularidade da fato.
 - **Conferência:** cada métrica foi checada contra um número confiável, a trusted lida direto, antes de entrar.
