@@ -1,6 +1,6 @@
 # steam-analysis
 
-Coleta os detalhes dos jogos mais bem avaliados da Steam para a Etapa 1 de Introdução à Ciência de Dados (IFMA). A fonte da coleta é a API pública [appdetails](https://store.steampowered.com/api/appdetails) da Steam Store. Ela não exige chave nem cadastro.
+Coleta os detalhes dos jogos mais bem avaliados da Steam para Introdução à Ciência de Dados (IFMA), da coleta ao relatório para o gestor (Etapas 1 a 3). A fonte da coleta é a API pública [appdetails](https://store.steampowered.com/api/appdetails) da Steam Store. Ela não exige chave nem cadastro.
 
 ## Lista de IDs
 
@@ -17,16 +17,27 @@ git clone https://github.com/jjuniorbrasil/steam-analysis.git
 cd steam-analysis
 uv sync
 uv run python src/ingest.py
-uv run quarto render diagnostico.qmd
+uv run quarto render analises/diagnostico.qmd
 uv run python src/transform.py
-uv run quarto render exploracao.qmd
+uv run quarto render analises/exploracao.qmd
 uv run python src/model.py
-uv run quarto render docs/relatorio-etapa2.qmd
+uv run python src/analise.py
+uv run python src/catalogo.py
+uv run python src/painel.py
+uv run quarto render analises/relatorio.qmd
 ```
+
+Não há `cp .env.example .env`: a fonte não exige chave. O `ingest.py` leva cerca de 25 minutos (1.000 jogos a 40 por minuto).
+
+**Abrir o painel.** Depois do `src/painel.py`, abra `painel/painel.html` no navegador, com internet (as bibliotecas de gráfico vêm de CDN). Se o navegador bloquear o arquivo local, sirva a pasta: `uv run python -m http.server 8000 -d painel` e abra `http://localhost:8000/painel.html`.
+
+**Slides da apresentação.** `uv run quarto render analises/slides.qmd` gera `analises/slides.pdf`, com os mesmos gráficos do relatório (`src/graficos.py`).
+
+Os relatórios das etapas anteriores continuam renderizando: `uv run quarto render docs/relatorio-etapa1.qmd` e `uv run quarto render docs/relatorio-etapa2.qmd`.
 
 **Qual Quarto roda.** O Quarto é dependência do projeto (`quarto-cli` no `pyproject.toml` e no `uv.lock`, versão 1.11.9). O `uv sync` o instala em `.venv/bin/quarto`, e o `uv run` põe `.venv/bin` no início do `PATH`. Por isso `uv run quarto render` usa sempre o Quarto do projeto, mesmo que a máquina tenha outro Quarto instalado, e funciona numa máquina sem Quarto nenhum. Para conferir: `uv run quarto --version`.
 
-O `_quarto.yml` faz todo `.qmd` rodar a partir da raiz do projeto, e é por isso que o relatório pode ficar em `docs/` e ler `data/...`. O último comando gera `docs/relatorio-etapa2.pdf`.
+O `_quarto.yml` faz todo `.qmd` rodar a partir da raiz do projeto, e é por isso que os `.qmd` podem ficar em `analises/` e `docs/` e ler `data/...`. O último comando gera `analises/relatorio.pdf`.
 
 Não há chave para copiar. O `.env` é opcional. `TARGET_APPS` (padrão 1000, máximo 5000) define quantos IDs do início do CSV são consultados. `RATE_PER_MINUTE` (padrão 40) é o ritmo global das consultas à Steam. `CONCURRENT_REQUESTS` (padrão 4, máximo 8) manda várias ao mesmo tempo, sem passar desse ritmo.
 
@@ -39,7 +50,9 @@ Rodar o `ingest.py` de novo não duplica registro. O que já está em `data/raw/
 | `data/raw/steam-appdetails.jsonl` | Resposta do appdetails, um jogo por linha. Recriado pela coleta e fora do Git. |
 | `data/trusted/jogos.parquet` | Jogos que passaram no contrato, gravados por `src/transform.py`. |
 | `data/quarentena/rejeitados.parquet` | Linhas fora do trusted, com o motivo, gravadas por `src/transform.py`. |
-| `docs/relatorio-etapa2.pdf` | Relatório da Etapa 2, gerado pelo Quarto a partir de `docs/relatorio-etapa2.qmd`, com os números da coleta de quem renderiza. |
+| `data/analise/hipoteses.json` | Estimativa, intervalo de 95%, p-valor e veredito de cada hipótese na parte guardada, gravados por `src/analise.py`. |
+| `painel/visoes.js` | Os números e os títulos do painel, gravados por `src/painel.py` a partir do catálogo. |
+| `analises/relatorio.pdf` | Relatório da Etapa 3, para o gestor, gerado de `analises/relatorio.qmd`. |
 | `data/gold/*.parquet` | Modelo estrela, um arquivo por tabela, gravado por `src/model.py` (tabelas abaixo). Recriado a cada execução e fora do Git. |
 
 ## Gold
@@ -54,3 +67,9 @@ O `src/model.py` lê só `data/trusted/jogos.parquet`. Ele cria as tabelas em me
 | `dim_jogo` | um jogo, com nome, posição na lista (`rank`, no retrato de 03/10/2026), grupo, gratuidade, suporte a controle, desenvolvedoras, publicadoras, gêneros, categorias e idiomas |
 | `dim_faixa_etaria` | uma combinação de faixa etária e entidade classificadora |
 | `dim_qualidade_dado` | uma combinação dos indicadores de preço convertido ou imputado e de recomendações ou conquistas imputadas |
+
+## Análise, catálogo e painel
+
+- `src/analise.py` confere na parte guardada (20% dos jogos, sorteados por hash do `appid` com semente fixa, a mesma regra do `exploracao.qmd`) as hipóteses da exploração. O limite que mudaria cada conclusão fica escrito no dicionário `LIMITES`, no topo do arquivo, antes de qualquer cálculo. O veredito sai do intervalo de 95% (bootstrap, 1.000 rodadas) contra o limite: confirmada, não confirmada ou os dados não decidem. Nas comparações entre grupos, há também o p-valor por permutação. A semente do NumPy é fixa.
+- `src/catalogo.py` é o único lugar onde uma métrica se define: as views das fatos da gold (com a granularidade), as métricas (fórmula e filtro), os KPIs (com o objetivo de cada um) e a conferência de cada métrica contra a trusted. O `painel.py` e o `relatorio.qmd` só importam daqui.
+- `src/painel.py` grava `painel/visoes.js`; `painel/painel.html` só desenha. A Visão geral compara os jogos lançados em 2025 com os lançados em 2024.

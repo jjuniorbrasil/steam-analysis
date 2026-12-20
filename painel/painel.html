@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steam · Jogos mais bem avaliados</title>
+<!-- Painel (Pull) da Etapa 3, adaptado do template do RetailCo: abas com visões calculadas pelo
+     src/painel.py. A página não calcula métrica nenhuma; só desenha os números que recebe. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@observablehq/plot@0.6.16/dist/plot.umd.min.js"></script>
+<script src="visoes.js"></script>
+<style>
+  /* Tokens do design system do curso. Cada cor tem um sentido só, em todas as abas:
+     azul é o foco (o ano atual, o indie); âmbar é o que pede atenção (a queda); cinza é o contexto. */
+  :root {
+    --fundo: #F8FAFC; --superficie: #FFFFFF; --borda: #E2E8F0; --superficie-2: #F1F5F9;
+    --contexto: #94A3B8; --texto-sec: #64748B; --texto: #334155; --titulo: #0F172A;
+    --primaria: #2563EB; --primaria-clara: #DBEAFE; --acento: #F59E0B; --acento-texto: #B45309;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--fundo); color: var(--texto); font: 15px/1.45 Roboto, system-ui, sans-serif; }
+  main { max-width: 1200px; margin: 0 auto; padding: 40px 32px 56px; }
+  header { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px;
+    border-bottom: 1px solid var(--borda); margin-bottom: 20px; }
+  header > div { padding-bottom: 12px; }
+  h1 { font-size: 20px; font-weight: 700; color: var(--titulo); letter-spacing: -0.01em; }
+  .sub { color: var(--texto-sec); font-size: 14px; }
+  nav { display: flex; gap: 4px; }
+  nav a { padding: 10px 14px; color: var(--texto-sec); text-decoration: none; font-weight: 500;
+    border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  nav a[aria-current="page"] { color: var(--titulo); border-bottom-color: var(--titulo); }
+  .aba[hidden] { display: none; }
+  .aba { display: flex; flex-direction: column; gap: 16px; }
+  .cartoes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; }
+  .cartao, .card { background: var(--superficie); border-radius: 12px; }
+  .cartao { padding: 18px 20px; }
+  .cartao .rotulo { font-size: 13px; color: var(--texto-sec); }
+  .cartao .rotulo .kpi { font-size: 11px; font-weight: 500; color: var(--primaria); margin-left: 4px; }
+  .cartao .valor { font-size: 28px; font-weight: 700; color: var(--titulo); margin: 4px 0 6px; letter-spacing: -0.02em; }
+  .cartao .delta { font-size: 13px; color: var(--texto-sec); }
+  .cartao .delta b { color: var(--texto); font-weight: 500; }
+  .cartao .delta b.queda { color: var(--acento-texto); }
+  .grade { display: grid; grid-template-columns: 3fr 2fr; gap: 16px; }
+  .card { padding: 20px 22px 14px; min-width: 0; }
+  .card h2 { font-size: 16px; font-weight: 500; color: var(--titulo); }
+  .card p { font-size: 13px; color: var(--texto-sec); margin: 2px 0 10px; }
+  figure { margin: 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 9px 10px; border-bottom: 1px solid var(--borda); text-align: right; }
+  th { font-size: 12px; font-weight: 500; color: var(--texto-sec); }
+  th:first-child, td:first-child { text-align: left; }
+  td.foco { color: var(--primaria); font-weight: 500; }
+  tr:last-child td { border-bottom: none; }
+  footer { margin-top: 20px; font-size: 12px; color: var(--texto-sec); }
+  @media (max-width: 960px) {
+    .cartoes { grid-template-columns: repeat(2, 1fr); }
+    .grade { grid-template-columns: 1fr; }
+    header { flex-direction: column; align-items: flex-start; gap: 4px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Steam · Jogos lançados em <span id="ano"></span> entre os mais bem avaliados</h1>
+      <span class="sub" id="contexto"></span>
+    </div>
+    <nav aria-label="Abas">
+      <a href="#geral">Visão geral</a>
+      <a href="#preco">Preço</a>
+      <a href="#posicao">Posição</a>
+    </nav>
+  </header>
+
+  <section class="aba" id="aba-geral">
+    <div class="cartoes" id="cartoes"></div>
+    <div class="card">
+      <h2 id="t-serie"></h2>
+      <p>Jogos da lista por ano de lançamento, indies e não indies (2026 só até a coleta, em 03/10)</p>
+      <figure id="g-serie"></figure>
+    </div>
+  </section>
+
+  <section class="aba" id="aba-preco" hidden>
+    <div class="grade">
+      <div class="card">
+        <h2 id="t-preco"></h2>
+        <p>Preço mediano dos jogos pagos, em R$, e o número de jogos pagos de cada grupo (toda a lista)</p>
+        <figure id="g-preco"></figure>
+      </div>
+      <div class="card">
+        <h2 id="t-preco-ano"></h2>
+        <p>Preço mediano dos jogos pagos por ano de lançamento, em R$</p>
+        <table id="tab-preco"></table>
+      </div>
+    </div>
+  </section>
+
+  <section class="aba" id="aba-posicao" hidden>
+    <div class="grade">
+      <div class="card">
+        <h2 id="t-pos-recs"></h2>
+        <p>Posição mediana na lista (1 é o topo) por quartil de recomendações, do menos ao mais recomendado</p>
+        <figure id="g-pos-recs"></figure>
+      </div>
+      <div class="card">
+        <h2 id="t-pos-idade"></h2>
+        <p>Posição mediana na lista por faixa de ano de lançamento</p>
+        <table id="tab-idade"></table>
+      </div>
+    </div>
+  </section>
+
+  <footer>Os números e os títulos vêm do src/painel.py, que calcula cada métrica do src/catalogo.py sobre a gold.
+    Esta página só desenha. O ano é o de lançamento: a coleta é um retrato único da lista do SteamDB (jogos com
+    pelo menos 500 avaliações), feito em 03/10/2026.</footer>
+</main>
+
+<script>
+const V = window.VISOES;
+if (!V) {
+  document.querySelector("main").innerHTML =
+    "<p>Faltam os dados: rode <code>uv run python src/painel.py</code> na pasta do projeto e recarregue esta página.</p>";
+  throw new Error("painel/visoes.js não encontrado");
+}
+const C = getComputedStyle(document.documentElement);
+const cor = n => C.getPropertyValue(n).trim();
+const br = (v, casas = 0) => v.toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
+const el = id => document.getElementById(id);
+const largura = id => el(id).clientWidth;
+const base = { style: { fontFamily: "Roboto, sans-serif", fontSize: "12px", color: cor("--texto-sec") } };
+
+el("ano").textContent = V.ano;
+el("contexto").textContent = `comparação com os lançados em ${V.anterior} · fonte: camada gold`;
+
+const DESENHO = {
+  geral() {
+    const M = V.cartoes;
+    // A variação chega pronta do painel.py (YoY, em % ou em p.p.); aqui só se escolhe a seta
+    const vari = k => { const d = M[k].variacao, u = M[k].unidade === "%" ? "%" : " p.p.";
+      return `<b class="${d < 0 ? "queda" : ""}">${d >= 0 ? "▲" : "▼"} ${br(Math.abs(d), 1)}${u}</b>`; };
+    const kpi = k => M[k].kpi ? `<span class="kpi" title="KPI: ${M[k].kpi}">KPI</span>` : "";
+    const cartoes = [
+      ["preco_mediano_pago", "Preço mediano (pagos)", `R$ ${br(M.preco_mediano_pago.atual, 2)}`],
+      ["participacao_indie", "Indies na lista", `${br(100 * M.participacao_indie.atual)}%`],
+      ["participacao_gratuitos", "Gratuitos na lista", `${br(100 * M.participacao_gratuitos.atual)}%`],
+      ["num_jogos", "Jogos na lista", br(M.num_jogos.atual)],
+      ["recomendacoes_medianas", "Recomendações (mediana)", br(M.recomendacoes_medianas.atual)],
+    ];
+    el("cartoes").innerHTML = cartoes.map(([k, r, v]) =>
+      `<div class="cartao"><div class="rotulo">${r}${kpi(k)}</div><div class="valor">${v}</div><div class="delta">${vari(k)} contra ${V.anterior}</div></div>`).join("");
+
+    const corGrupo = g => g === "indie" ? cor("--primaria") : cor("--contexto");
+    el("t-serie").textContent = V.titulos.serie;
+    el("g-serie").replaceChildren(Plot.plot({
+      ...base, width: largura("g-serie"), height: 280, marginLeft: 40, marginRight: 70,
+      x: { label: null, tickFormat: d => String(d), ticks: V.serie.map(d => d.ano).filter((a, i, s) => s.indexOf(a) === i) },
+      y: { label: null, zero: true },
+      marks: [
+        Plot.lineY(V.serie, { x: "ano", y: "jogos", z: "grupo", strokeWidth: 2, stroke: d => corGrupo(d.grupo) }),
+        Plot.text(V.serie.filter(d => d.ano === V.ano), { x: "ano", y: "jogos", text: "grupo", dx: 8,
+          textAnchor: "start", fontWeight: 500, fill: d => corGrupo(d.grupo) }),
+        Plot.tip(V.serie, Plot.pointerX({ x: "ano", y: "jogos", title: d => `${d.ano}, ${d.grupo}: ${d.jogos} jogos` })),
+      ],
+    }));
+  },
+
+  preco() {
+    const dados = [...V.preco].sort((a, b) => b.preco_mediano_pago - a.preco_mediano_pago);
+    el("t-preco").textContent = V.titulos.preco;
+    el("g-preco").replaceChildren(Plot.plot({
+      ...base, width: largura("g-preco"), height: 150, marginLeft: 80, marginRight: 140,
+      x: { axis: null, domain: [0, dados[0].preco_mediano_pago * 1.1] },
+      y: { domain: dados.map(d => d.grupo), label: null, tickSize: 0 },
+      marks: [
+        Plot.barX(dados, { y: "grupo", x: "preco_mediano_pago", rx: 3,
+          fill: d => d.grupo === "indie" ? cor("--primaria") : cor("--contexto") }),
+        Plot.text(dados, { y: "grupo", x: "preco_mediano_pago", dx: 6, textAnchor: "start", fontWeight: 500,
+          text: d => `R$ ${br(d.preco_mediano_pago, 2)}  ·  ${br(d.num_jogos)} pagos`, fill: cor("--texto") }),
+      ],
+    }));
+    const anos = [...new Set(V.preco_ano.map(d => d.ano))].sort();
+    const v = (g, a) => (V.preco_ano.find(d => d.grupo === g && d.ano === a) || {}).preco_mediano_pago;
+    el("t-preco-ano").textContent = V.titulos.preco_ano;
+    el("tab-preco").innerHTML = `<thead><tr><th>Ano</th><th>Indie</th><th>Não indie</th></tr></thead><tbody>` +
+      anos.map(a => `<tr><td>${a}</td><td class="foco">${br(v("indie", a), 2)}</td><td>${br(v("não indie", a), 2)}</td></tr>`).join("") +
+      "</tbody>";
+  },
+
+  posicao() {
+    const dados = V.pos_recs.map(d => ({ ...d, rotulo: `${d.quartil_recomendacoes}º quartil` }));
+    el("t-pos-recs").textContent = V.titulos.pos_recs;
+    el("g-pos-recs").replaceChildren(Plot.plot({
+      ...base, width: largura("g-pos-recs"), height: 220, marginLeft: 90, marginRight: 150,
+      x: { axis: null, domain: [0, Math.max(...dados.map(d => d.rank_mediano)) * 1.1] },
+      y: { domain: dados.map(d => d.rotulo), label: null, tickSize: 0 },
+      marks: [
+        Plot.barX(dados, { y: "rotulo", x: "rank_mediano", rx: 3,
+          fill: d => d.quartil_recomendacoes === 4 ? cor("--primaria") : cor("--contexto") }),
+        Plot.text(dados, { y: "rotulo", x: "rank_mediano", dx: 6, textAnchor: "start", fontWeight: 500,
+          text: d => `${br(d.rank_mediano)}º  ·  ${br(d.recomendacoes_medianas)} recom.`, fill: cor("--texto") }),
+      ],
+    }));
+    const ordem = ["até 2015", "2016 a 2019", "2020 a 2022", "2023 em diante"];
+    const linhas = ordem.map(f => V.pos_idade.find(d => d.faixa_lancamento === f)).filter(Boolean);
+    el("t-pos-idade").textContent = V.titulos.pos_idade;
+    el("tab-idade").innerHTML = `<thead><tr><th>Lançamento</th><th>Posição mediana</th><th>Jogos</th></tr></thead><tbody>` +
+      linhas.map(d => `<tr><td>${d.faixa_lancamento}</td><td>${br(d.rank_mediano)}º</td><td>${br(d.num_jogos)}</td></tr>`).join("") +
+      "</tbody>";
+  },
+};
+
+function mostrar() {
+  const id = DESENHO[location.hash.slice(1)] ? location.hash.slice(1) : "geral";
+  for (const s of document.querySelectorAll(".aba")) s.hidden = s.id !== `aba-${id}`;
+  for (const a of document.querySelectorAll("nav a")) {
+    if (a.hash === `#${id}`) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  }
+  DESENHO[id]();
+}
+addEventListener("hashchange", mostrar);
+addEventListener("resize", mostrar);
+mostrar();
+</script>
+</body>
+</html>
