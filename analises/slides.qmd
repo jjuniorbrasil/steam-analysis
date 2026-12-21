@@ -128,28 +128,28 @@ ano_menor, dif_menor = int(dif_ano.idxmin()), float(dif_ano.min())
 
 ## Quem decide, e a ideia
 
-**Quem decide:** o gestor de um estúdio indie que vai escolher o preço de lançamento de um jogo pago.
+**Quem decide:** o gestor de um estúdio indie, na hora de escolher o preço de lançamento de um jogo pago.
 
-**A ideia:** no topo da Steam, onde dois em cada três jogos são indies, o indie pago típico custa
-**`{python} reais(p_indie)`**, abaixo dos `{python} reais(p_nao)` dos demais; lancem perto desse preço,
-meçam o resultado pelas recomendações e confirmem com uma coleta maior antes de tratar o preço menor como regra.
-
-{{< pagebreak >}}
-
-## 1. A fonte: a lista do SteamDB e a API da Steam
-
-- **A lista:** o ranking dos jogos **mais bem avaliados** do SteamDB (pelo menos 500 avaliações), aberto num navegador à parte e salvo à mão: 5.000 IDs, num arquivo com a data no nome (`ids-steamdb-20261003.csv`).
-- **Por que à mão:** o SteamDB bloqueia script (403). O arquivo é **dado de entrada** do projeto, e a data diz de que momento é o ranking, que muda o tempo todo.
-- **A API:** com os IDs, o `ingest.py` consulta a `appdetails` da Steam para os `{python} numero(n_registros)` primeiros da lista. O ritmo é limitado, o 429 espera e a coleta retoma de onde parou.
+**A ideia:** no topo da Steam, dois em cada três jogos são indies, e o indie pago típico custa
+**`{python} reais(p_indie)`**, contra `{python} reais(p_nao)` dos demais. Lancem perto desse preço e meçam
+o resultado pelas recomendações.
 
 {{< pagebreak >}}
 
-## 2. A trusted: as principais decisões
+## 1. A fonte: SteamDB e API da Steam
 
-- **Só as colunas da pergunta:** das dezenas de campos da ficha, ficam 17. A `metacritic` sai, com `{python} pct(pct_metacritic)` de nulos: só tem nota o jogo que a crítica avaliou.
-- **`ratings` não era nota:** são faixas etárias dadas por órgãos diferentes. Ela preencheu a `required_age`, que vinha "0" na maioria, e virou `entidade_faixa_etaria`, quem deu a idade.
-- **Moeda:** a loja respondeu em `{python} n_moedas` moedas, e o preço vai a real com taxas **assumidas pela equipe** (valores redondos, e não a cotação do dia). `{python} pct(convertidos)` dos preços são convertidos.
-- **Quarentena, e não parar tudo:** `{python} numero(n_quar)` linhas saem com o motivo anotado; `{python} numero(n_tipo)` são demos, DLCs e mods.
+- **Lista:** os 5.000 jogos **mais bem avaliados** do SteamDB (500+ avaliações), salva à mão em 03/10/2026.
+- **Por que à mão:** o SteamDB bloqueia script. A lista vira dado de entrada, com a data no nome.
+- **API:** o `ingest.py` busca na Steam os detalhes dos `{python} numero(n_registros)` primeiros, e retoma de onde parou se cair.
+
+{{< pagebreak >}}
+
+## 2. A trusted: as decisões
+
+- **Colunas:** ficam 17. A `metacritic` sai, com `{python} pct(pct_metacritic)` de nulos.
+- **Idade:** a `ratings` não era nota, e sim faixa etária. Ela completou a `required_age`.
+- **Moeda:** `{python} n_moedas` moedas, convertidas a real com taxas fixadas pela equipe.
+- **Quarentena:** `{python} numero(n_quar)` linhas saem com o motivo, e o pipeline não para.
 
 {{< pagebreak >}}
 
@@ -171,25 +171,24 @@ meçam o resultado pelas recomendações e confirmem com uma coleta maior antes 
 ]
 ```
 
-**O contrato** valida cada linha antes de gravar. Exemplo de regra: jogo grátis custa zero, e só jogo grátis custa zero.
+**Contrato:** cada linha é validada antes de gravar. Ex.: jogo grátis custa zero, e só ele custa zero.
 
 {{< pagebreak >}}
 
-## 4. A gold: um jogo por linha, em `{python} numero(n_tabelas_gold)` tabelas
+## 4. A gold: um jogo por linha
 
-- **Granularidade:** uma linha por **jogo da lista**. Por ano ou por grupo, o jogo se perderia (e a posição precisa dele). Por gênero, o mesmo jogo seria somado várias vezes.
-- **Decisões:** a posição (`rank`) é **atributo do jogo**, e não medida: não se soma. Gêneros e idiomas ficam como texto, porque são de outra granularidade. O preço guarda soma e contagem na agregada, e a média sai da divisão.
-- **Agregada:** `fato_jogos_ano_grupo`, de onde sai a comparação indie contra não indie.
-- **Confiança:** o `model.py` confere contagem e soma contra a trusted e **para sem gravar** se algo não bater.
+- **Granularidade:** o jogo. Por ano, o jogo se perde; por gênero, ele é somado várias vezes.
+- **`rank` é atributo do jogo**, e não medida: posição não se soma.
+- **`{python} numero(n_tabelas_gold)` tabelas**, com uma agregada por ano e grupo para comparar indie e não indie.
+- **O `model.py` confere** contagem e soma contra a trusted, e não grava se algo não bater.
 
 {{< pagebreak >}}
 
-## 5. O catálogo: uma definição por métrica, em um só lugar
+## 5. O catálogo: cada métrica definida uma vez
 
-- **`{python} n_metricas` métricas** em **`{python} n_fatos` fatos**, cada uma com fórmula, filtro e a granularidade da fato.
-- **Conferência:** cada métrica foi checada contra um número confiável, a trusted lida direto, antes de entrar.
-- **`{python} n_kpis` KPIs, cada um com o objetivo da gestão:** participação indie (há espaço para o estúdio?), participação de gratuitos (lançar pago ou gratuito?) e preço mediano pago (onde posicionar o preço?).
-- **Uma fonte só:** o painel e o relatório **leem do catálogo** e não escrevem fórmula. Métrica nova entra uma vez, e os dois a veem.
+- **`{python} n_metricas` métricas**, cada uma com fórmula e filtro, conferidas contra a trusted.
+- **`{python} n_kpis` KPIs**, um por decisão: há espaço para o indie? Lançar pago ou grátis? Que preço?
+- **Painel e relatório leem do catálogo**: nenhum dos dois tem fórmula própria.
 
 {{< pagebreak >}}
 
@@ -200,7 +199,7 @@ gr.participacao("slide")
 plt.show()
 ```
 
-Na **parte guardada**: **`{python} pct(G["P1a"]["estimativa"], 1)`**, intervalo de 95% de `{python} ic("P1a", 1, pct)`, inteiro acima de 50%. **Confirmada.**
+Na parte guardada: **`{python} pct(G["P1a"]["estimativa"], 1)`** (intervalo de `{python} ic("P1a", 1, pct)`). **Confirmada.**
 
 {{< pagebreak >}}
 
@@ -211,7 +210,7 @@ gr.preco("slide")
 plt.show()
 ```
 
-Mediana dos jogos pagos. Os gratuitos ficam fora: `{python} pct(gratis["indie"])` dos indies e `{python} pct(gratis["não indie"])` dos não indies.
+Mediana dos jogos pagos. Os gratuitos ficam de fora.
 
 {{< pagebreak >}}
 
@@ -222,7 +221,7 @@ gr.preco_por_ano("slide")
 plt.show()
 ```
 
-A distância muda, e é menor em `{python} ano_menor` (`{python} reais(dif_menor)`), mas o indie nunca passa o não indie.
+A distância varia, mas o indie nunca passa o não indie.
 
 {{< pagebreak >}}
 
@@ -233,7 +232,7 @@ gr.incerteza_preco("slide")
 plt.show()
 ```
 
-Com só `{python} numero(G["P1b"]["n_nao_indie"])` não indies na parte guardada, o intervalo cruza os `{python} reais(LIM["P1b"]["limite"])` fixados antes: **os dados não decidem**.
+Só `{python} numero(G["P1b"]["n_nao_indie"])` não indies na parte guardada: **os dados não decidem**.
 
 {{< pagebreak >}}
 
@@ -244,37 +243,32 @@ gr.posicao("slide")
 plt.show()
 ```
 
-Na parte guardada, o sentido se repete, mas os intervalos cruzam os limites: **os dados não decidem** (4 das 5 hipóteses).
+Na parte guardada, o sentido se repete, mas **os dados não decidem**.
 
 {{< pagebreak >}}
 
 ## O que o dado não prova
 
-- **A lista só tem quem chegou ao topo.** Os indies baratos que não chegaram não aparecem, então não dizemos que cobrar menos *leva* ao topo.
-- **É um retrato de um dia** (03/10/2026), e a posição de um jogo depende dos outros da lista.
-- **O ano é o de lançamento**, e não o de vendas: "2025 contra 2024" compara jogos lançados em cada ano que estão na lista.
-- **`{python} pct(convertidos)` dos preços são convertidos** com taxas fixas, que ainda não validamos.
-- **A parte guardada é pequena** (`{python} numero(n_guardados)` jogos): só a maioria indie se confirmou. Nas outras quatro hipóteses, faltou dado.
+- **Só quem chegou ao topo:** não dá para dizer que cobrar menos *leva* ao topo.
+- **Um retrato de um dia** (03/10/2026), e o ano é o de lançamento, não o de vendas.
+- **`{python} pct(convertidos)` dos preços** foram convertidos com taxas fixas.
+- **Parte guardada pequena:** só 1 das 5 hipóteses se confirmou.
 
 {{< pagebreak >}}
 
 ## O pedido
 
-1. **Usem `{python} reais(p_indie)` como referência** para o preço de lançamento: é o preço típico dos indies que já estão no topo.
+1. **Usem `{python} reais(p_indie)` como referência** de preço de lançamento.
 2. **Meçam o resultado pelas recomendações**, e não pela idade do jogo.
-3. **Autorizem uma coleta com os 5.000 jogos da lista** (`TARGET_APPS=5000`, cerca de duas horas): a parte guardada passa a ter cerca de mil jogos, e a diferença de preço sai de "os dados não decidem".
-4. **Antes disso, não tratem "indie mais barato" como regra.**
+3. **Ainda não tratem "indie mais barato" como regra:** a parte guardada não decidiu.
 
 {{< pagebreak >}}
 
 ## O painel ao vivo
 
-- **Visão geral:** 5 cartões, os jogos lançados em 2025 contra os de 2024, em % ou p.p.
-- **Preço:** quanto custa o jogo pago típico, indie e não indie.
-- **Posição:** o que acompanha a posição na lista.
-- Cada número vem do **catálogo**, e cada título diz o achado.
-
-*Aberto no computador da equipe, para responder a uma pergunta do professor.*
+- **Visão geral:** 5 indicadores, 2025 contra 2024.
+- **Preço** e **Posição:** os achados desta apresentação.
+- Todos os números vêm do catálogo.
 
 {{< pagebreak >}}
 

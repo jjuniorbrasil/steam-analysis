@@ -107,7 +107,6 @@ dif_ano = pa["não indie"] - pa["indie"]
 ano_menor, dif_menor = int(dif_ano.idxmin()), float(dif_ano.min())
 cruza_zero = " e até o zero" if G["P1b"]["ic95"][0] < 0 < G["P1b"]["ic95"][1] else ""
 amp_recs = pos.rank_mediano.max() - pos.rank_mediano.min()
-fator_raiz = (1000 / n_guardados) ** 0.5   # regra da raiz (aula de Análise), com cerca de mil guardados
 
 # O destaque, o mesmo em todos os gráficos: o indie (ou o grupo que a frase manda olhar) em azul.
 plt.rcParams.update({"figure.figsize": (6, 1.6), "axes.spines.top": False, "axes.spines.right": False,
@@ -122,7 +121,7 @@ plt.rcParams.update({"figure.figsize": (6, 1.6), "axes.spines.top": False, "axes
 
 **A ideia em uma frase:** no topo da Steam, onde dois em cada três jogos são indies, o indie pago típico custa
 `{python} reais(p_indie)`, abaixo dos `{python} reais(p_nao)` dos demais; lancem perto desse preço, meçam o resultado
-pelas recomendações e confirmem com uma coleta maior antes de tratar o preço menor como regra.
+pelas recomendações, sem tratar ainda o preço menor como regra.
 
 O dado são os `{python} numero(n_jogos)` jogos mais bem avaliados da Steam (lista do SteamDB, com pelo menos 500
 avaliações), coletados em 03/10/2026. A maioria indie se confirmou nos `{python} numero(n_guardados)` jogos
@@ -209,7 +208,7 @@ gr.posicao("relatorio")
 plt.show()
 ```
 
-## Lancem perto de `{python} reais(p_indie)`, meçam pelas recomendações e confirmem com 5.000 jogos
+## Lancem perto de `{python} reais(p_indie)` e meçam pelas recomendações
 
 **O que este relatório não prova.** A lista é só dos jogos que já chegaram ao topo: ela não mostra os indies
 baratos que não chegaram, e por isso não diz que cobrar menos *leva* ao topo. É um retrato de um dia, e a
@@ -219,10 +218,8 @@ se confirmou na parte guardada; nas outras quatro, os `{python} numero(n_guardad
 
 **O pedido.** Voltando ao começo: há espaço para o indie no topo, e quem está lá cobra perto de
 `{python} reais(p_indie)`. Usem esse valor como referência para o preço de lançamento e meçam o resultado pelas
-recomendações, e não pela idade do jogo. Antes de tratar o preço abaixo dos não indies como regra, autorizem uma
-coleta com os 5.000 jogos da lista (`TARGET_APPS=5000`, cerca de duas horas). A parte guardada passa a ter cerca de
-mil jogos, e, pela regra da raiz da aula de Análise, o intervalo fica cerca de `{python} numero(fator_raiz, 1)` vezes
-mais estreito: a diferença de preço tem chance de sair de "os dados não decidem".
+recomendações, e não pela idade do jogo. Ainda não tratem o preço abaixo dos não indies como regra: na parte guardada, os dados não decidem, e uma coleta
+nova pode mudar esse resultado.
 
 {{< pagebreak >}}
 
